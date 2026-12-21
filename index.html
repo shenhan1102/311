@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>311 地震分析 V5.22｜GitHub Pages 資料分離版</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#0b0b0d;--panel:#17181c;--line:#30323a;--muted:#a5a8b2;--text:#f4f5f7;--accent:#76b7ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Noto Sans TC",sans-serif}
+header{padding:20px max(16px,calc((100vw - 1400px)/2));border-bottom:1px solid var(--line);background:#101115}
+h1{font-size:22px;margin:0 0 5px}h2{font-size:16px;margin:0 0 12px}.sub,.muted{color:var(--muted)}.wrap{max-width:1400px;margin:auto;padding:16px}
+.badge{display:inline-block;border:1px solid #39516c;color:#b9dcff;border-radius:20px;padding:2px 9px;font-size:12px;margin-right:5px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.stat,.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.stat strong{font-size:24px;display:block;font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,.8fr);gap:12px}
+#map{height:560px;border-radius:9px;background:#20232a}.controls{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+input,select,button{background:#0f1116;color:var(--text);border:1px solid #414550;border-radius:8px;padding:9px 10px;font:inherit}
+input{min-width:160px;flex:1}button{cursor:pointer}button:hover{border-color:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:#bdc2ce;position:sticky;top:0;background:#1b1c21}
+.tablebox{max-height:390px;overflow:auto}.int{font-weight:700}.detail{display:grid;grid-template-columns:1fr 1fr;gap:8px}.detail div{background:#101217;border:1px solid var(--line);padding:9px;border-radius:8px}.detail small{color:var(--muted);display:block}.detail b{font-size:16px}
+#chart{width:100%;height:280px;background:#101217;border-radius:8px}
+.legend{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.note{border-left:3px solid #d2a85c;padding:9px 12px;background:#211e17;color:#e8d8b4;border-radius:4px;margin-top:12px}
+footer{padding:20px 0;color:var(--muted);font-size:12px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}#map{height:430px}}
+
+.research-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.wide{grid-column:1/-1}.filebox{border:1px dashed #566070;border-radius:9px;padding:12px;background:#111319}
+.small{font-size:12px;color:var(--muted)}.metric-row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.metric{background:#101217;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:110px}
+.metric b{display:block;font-size:17px}.metric span{font-size:11px;color:var(--muted)}
+canvas.wave{width:100%;height:300px;background:#0d1015;border-radius:8px;display:block}
+input[type=file]{max-width:100%;min-width:0}.inline-label{display:flex;align-items:center;gap:7px;color:var(--muted)}
+@media(max-width:850px){.research-grid{grid-template-columns:1fr}.wide{grid-column:auto}}
+
+.wave-propagation{margin-top:12px;padding:12px;border:1px solid #343946;border-radius:10px;background:#11141a}
+.wave-propagation h3{font-size:15px;margin:0 0 5px}
+.wave-propagation .controls{align-items:center}
+.wave-propagation .metric{flex:1;min-width:120px}
+.wave-propagation input[type=range]{accent-color:#76b7ff}
+</style></head><body>
+<header><div class="wrap" style="padding:0 16px">
+<h1>311 地震分析</h1>
+<div class="sub">2011-03-11 14:46:18.12 JST ・ 氣象廳震度資料 i2011.dat × 測站清單 code_p.dat</div>
+<div style="margin-top:8px"><span class="badge">外部 stations_311.json 分離載入</span><span class="badge" id="badgeStationCount">— 筆有效測站紀錄</span><span class="badge">精確測站座標</span><span class="badge">V5.14 三分量動態計測震度</span><span class="badge">V5.22 GitHub Pages 分離版</span></div>
+</div></header>
+<main class="wrap">
+<div class="stats">
+<div class="stat"><strong id="nStations">—</strong><span>有效測站紀錄</span></div>
+<div class="stat"><strong id="nPga">—</strong><span>有 PGA 數值測站</span></div>
+<div class="stat"><strong id="maxPga">—</strong><span>最大合成加速度（gal）</span></div>
+<div class="stat"><strong id="maxIntensity">7</strong><span>最大 JMA 震度</span></div>
+</div>
+<div class="grid">
+<section class="panel"><h2>測站分布地圖</h2><div class="legend" id="legend"></div><div id="map"></div>
+<div class="controls"><select id="mapMode"><option value="intensity">依 JMA 震度著色</option><option value="pga">依 PGA 著色</option></select><label><input type="checkbox" id="onlyStrong" style="min-width:auto;flex:none">只顯示震度 5 弱以上</label></div>
+<div class="controls"><label class="inline-label"><input type="checkbox" id="showIntensityGradient" checked style="min-width:auto;flex:none">測站點依計測震度連續色階著色</label></div><div class="small">底圖維持原始地圖樣式，不繪製區域色塊。只有測站圓點依各站最終計測震度連續著色；動畫中測站依觸發時間逐站出現。圓點顏色代表該站事件最終觀測摘要，不代表該秒的即時震度。</div>
+<div class="controls"><label class="inline-label">測站顯示 <select id="stationVisibility"><option value="all" selected>全部測站（完整分布）</option><option value="timeline">依動畫時間逐站顯示</option></select></label><button id="fitAllStations" type="button">顯示全日本測站</button><label class="inline-label">匯入測站 JSON <input id="stationJsonFile" type="file" accept=".json,application/json" style="max-width:220px"></label></div>
+<div class="small" id="mapStationStatus">目前顯示全部有效測站。</div>
+<div class="controls"><label class="inline-label">底圖來源
+<select id="baseMapProvider">
+<option value="esri" selected>Esri 街道底圖</option>
+<option value="topo">Esri 地形底圖</option>
+<option value="osm">OpenStreetMap</option>
+<option value="none">不載入底圖（僅測站）</option>
+</select></label><span id="baseMapStatus" class="small">正在載入 Esri 街道底圖…</span></div>
+<div class="muted">點選地圖測站可查看觀測值。預設顯示全部測站；可切換依動畫時間逐站顯示。底圖服務需要網路；測站資料已包含在 HTML 中。若底圖服務無法連線，測站圖層仍可使用。</div>
+<div class="wave-propagation">
+ <h3>地震波傳遞動畫｜2011-03-11 14:46 JST</h3>
+ <div class="small">預設使用 JMA 測站觸發時間逐站呈現觀測分布；亦可切換簡化 P／S／表面波模型作比較。</div>
+ <div class="controls">
+  <button id="wavePlay" type="button">▶ 播放</button>
+  <button id="waveReset" type="button">↺ 重設</button>
+  <label class="inline-label">播放速度
+   <select id="waveSpeed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select>
+  </label>
+  <label class="inline-label">顯示
+   <select id="waveMode"><option value="observed" selected>JMA 測站觸發時序（資料）</option><option value="all">P＋S＋表面波（模型）</option><option value="p">僅 P 波</option><option value="s">僅 S 波</option><option value="surface">僅表面波</option></select>
+  </label>
+ </div>
+ <input id="waveTime" type="range" min="0" max="600" step="1" value="0" style="width:100%;min-width:0">
+ <div class="small">播放時，測站依 JMA trigger 時刻逐站顯示；圓點色彩連續對應該站最終計測震度，底圖不做插值漸層。這是事件最終摘要，不代表該秒的即時震度值。重設後會重新隱藏。</div>
+ <div class="metric-row">
+  <div class="metric"><b id="waveClock">14:46:18.1</b><span>事件時間（JST）</span></div>
+  <div class="metric"><b id="pRadius">0</b><span id="pMetricLabel">已顯示測站</span></div>
+  <div class="metric"><b id="sRadius">0 km</b><span id="sMetricLabel">S 波前（模型）</span></div>
+  <div class="metric"><b id="surfaceRadius">0 km</b><span>表面波前（約 3.0 km/s）</span></div>
+ </div>
+ <div class="legend">
+  <span><i class="dot" style="background:#58b8ff"></i>P 波</span>
+  <span><i class="dot" style="background:#ffb454"></i>S 波</span>
+  <span><i class="dot" style="background:#e879f9"></i>表面波</span>
+  <span><i class="dot" style="background:#fff"></i>震央</span>
+ </div>
+ <div class="small">模型設定：震央約 38.103°N、142.860°E；速度採簡化代表值，將波前畫成圓形。JMA 時序模式依內嵌資料的 trigger 欄位顯示測站，將其解讀為日／時／分／十分之一秒，並以 2011-03-11 14:46:18.12 JST 為事件起點換算。這是測站觸發紀錄時序，不是連續波形，也不表示每一秒的即時震度。切換至 P／S／表面波模式時，圓形波前仍為簡化示意模型，並非實測波場。</div>
+</div>
+</section>
+<aside class="panel"><h2>測站資料詳情</h2><div id="selectedName" style="font-size:18px;font-weight:700">栗原市築館（旧）＊</div><div class="muted" id="selectedId">測站代碼：2205220</div>
+<div class="detail" id="detail"></div><div class="note">資料來源為 JMA 2011 年原始震度資料。PGA 為合成最大加速度，單位 gal；N／E／Z 為南北、東西、上下分量。</div></aside>
+</div>
+<section class="panel" style="margin-top:12px"><h2>計測震度與 PGA 關係</h2><canvas id="chart" height="280"></canvas><div class="muted">每個點代表一個測站；此圖呈現同一事件的站點觀測，不代表因果關係。</div></section>
+<section class="panel" style="margin-top:12px"><h2>測站資料表</h2><div class="controls">
+<input id="search" placeholder="搜尋測站名稱或代碼">
+<select id="intensityFilter"><option value="">全部震度</option><option>7</option><option>6強</option><option>6弱</option><option>5強</option><option>5弱</option><option>4</option><option>3</option><option>2</option><option>1</option></select>
+<select id="sort"><option value="intensity">依震度排序</option><option value="pga">依 PGA 由大到小</option><option value="name">依測站名稱</option></select>
+</div><div class="tablebox"><table><thead><tr><th>測站</th><th>JMA 震度</th><th>計測震度</th><th>PGA (gal)</th><th>緯度</th><th>經度</th></tr></thead><tbody id="tbody"></tbody></table></div>
+<div class="controls"><button id="prev">上一頁</button><span id="pageInfo" class="muted" style="padding:8px"></span><button id="next">下一頁</button></div></section>
+
+<section class="research-grid">
+ <section class="panel wide">
+  <h2>強震波形分析｜K-NET／KiK-net ASCII</h2>
+  <p class="small">匯入 NIED 官方 ASCII 波形檔。K-NET 通常為 NS／EW／UD 三分量；KiK-net 可同時匯入地表與井下的六個分量檔。原始 counts 先扣除平均基線，再依檔案標頭的 Scale Factor 分子／分母換算為 gal。</p>
+  <div class="filebox">
+   <div class="controls"><button id="loadBuiltinNied" type="button">載入內建 NIED 完整波形資料（5,259 檔）</button><span class="small">資料已隨本研究資料包附上，無須手動選取 ZIP。</span></div>
+   <details><summary class="small">進階：匯入其他 NIED ZIP</summary><div class="controls"><label class="inline-label">選取外部 ZIP <input id="waveZip" type="file" accept=".zip,application/zip"></label></div></details>
+   <div class="controls"><label class="inline-label">或選取 ASCII 波形檔（可多選） <input id="waveFiles" type="file" multiple accept=".txt,.asc,.dat,.ascii,*/*"></label><button id="clearWaves" type="button">清除波形</button></div>
+   <div id="zipEntryBox" class="controls" style="display:none"><label class="inline-label">全部波形資料庫（自動索引） <select id="zipEntrySelect"></select></label><button id="loadZipWave" type="button">載入所選波形</button></div>
+   <div class="controls"><button id="buildNiedStations" type="button">由 ZIP 建立 NIED 測站圖層</button><label class="inline-label"><input id="showNiedStations" type="checkbox" checked style="min-width:auto;flex:none">顯示 NIED 測站</label><span id="niedStationStatus" class="small">尚未建立 NIED 測站圖層。</span></div>
+   <div id="waveStatus" class="small">NIED 完整波形資料已隨本資料包附上。按「載入內建 NIED 完整波形資料」即可自動載入及索引。</div>
+  </div>
+  <div class="controls"><label class="inline-label">波形檔 <select id="waveSelect"><option value="">尚無資料</option></select></label><label class="inline-label">顯示時間（秒） <input id="waveWindow" type="number" min="1" max="1000" value="200" style="width:90px;min-width:80px;flex:none"></label><button id="drawWave" type="button">更新波形</button></div>
+  <div class="metric-row" id="waveMetrics"><div class="metric"><b>—</b><span>測站</span></div><div class="metric"><b>—</b><span>取樣頻率</span></div><div class="metric"><b>—</b><span>計算 PGA</span></div><div class="metric"><b>—</b><span>資料點數</span></div></div>
+  <canvas id="waveCanvas" class="wave" height="300"></canvas>
+  <div class="small" id="waveMeta">波形尚未載入。</div>
+  <div class="wave-propagation" id="liveWavePanel">
+   <h3>真實測站即時震動演變｜NIED 波形逐秒播放</h3>
+   <div class="small">使用目前選取測站的實際 ASCII 波形；每秒更新一次時間窗內的最大絕對加速度（PGA）。此值是波形即時振幅，不是 JMA 計測震度。若要得到正式計測震度，需套用 JMA 指定濾波與計算程序。</div>
+   <div class="controls"><button id="livePlay" type="button">▶ 播放即時波形</button><button id="livePause" type="button">Ⅱ 暫停</button><button id="liveReset" type="button">↺ 歸零</button><label class="inline-label">速度 <select id="liveSpeed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select></label></div>
+   <input id="liveTime" type="range" min="0" max="1" step="0.01" value="0" style="width:100%;min-width:0">
+   <div class="metric-row">
+    <div class="metric"><b id="liveClock">0.00 s</b><span>波形經過時間</span></div>
+    <div class="metric"><b id="livePga">— gal</b><span>最近 1 秒窗最大振幅</span></div>
+    <div class="metric"><b id="livePeak">— gal</b><span>截至目前累積最大振幅</span></div>
+    <div class="metric"><b id="liveLevel">等待波形</b><span>振幅變化</span></div>
+   </div>
+   <div style="height:12px;background:#292d36;border-radius:8px;overflow:hidden"><div id="liveBar" style="height:100%;width:0%;background:linear-gradient(90deg,#58b8ff,#ffb454,#e87979);transition:width .08s"></div></div>
+   <canvas id="liveCanvas" class="wave" height="220"></canvas>
+   <div class="small" id="liveMeta">請先載入並選取 NIED ASCII 波形。</div>
+   <div class="wave-propagation" style="margin-top:12px">
+    <h3>測站動態計測震度｜三分量實測波形</h3>
+    <p class="small">選取同一測站的 NS／EW／UD 三分量（KiK-net 可選同為地表或同為井下的三分量）。播放時，程式對截至當下的波形片段套用 JMA 頻率濾波與 0.3 秒持續時間門檻，逐秒更新計測震度估算。</p>
+    <div class="controls"><label class="inline-label">測站三分量組 <select id="liveIntensityGroupSelect"><option value="">請先匯入／載入三分量波形</option></select></label><button id="loadLiveIntensityGroup" type="button">載入三分量</button></div>
+    <div class="metric-row">
+     <div class="metric"><b id="liveIntensityNow">—</b><span>目前片段計測震度</span></div>
+     <div class="metric"><b id="liveIntensityClass">等待資料</b><span>目前震度階級</span></div>
+     <div class="metric"><b id="liveIntensityPeak">—</b><span>截至目前最高值</span></div>
+     <div class="metric"><b id="liveIntensityStation">尚未選取</b><span>測站／分量組</span></div>
+    </div>
+    <div class="small" id="liveIntensityMeta">尚未載入完整三分量。正式 JMA 計測震度需使用完整事件波形；播放中的數值是截至目前片段的即時計算估算，可能上下變動，最高值則只會維持或增加。</div>
+   </div>
+  </div>
+  <div class="wave-propagation" style="margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:12px">
+   <h3>全測站逐秒實測計測震度｜沿用 V5.19 分析模組</h3>
+   <p class="small">依 K-NET 三分量及 KiK-net 地表（NS2／EW2／UD2）三分量逐站計算。各站先依 Record Time 對齊，再以完整波形進行濾波，播放時逐秒更新各測站圓點顏色與大小；不對底圖做區域漸層。</p>
+   <div class="controls"><button id="buildAllStationIntensity" type="button">計算全部測站三分量</button><button id="cancelAllStationIntensity" type="button" disabled>停止計算</button><label class="inline-label"><input id="showAllStationIntensity" type="checkbox" checked style="min-width:auto;flex:none">顯示動態測站點</label><span class="small" id="allStationProgress">尚未開始。請先匯入 NIED ASCII ZIP。</span></div>
+   <div class="controls"><button id="allStationPlay" type="button" disabled>▶ 播放</button><button id="allStationReset" type="button" disabled>重設</button><label class="inline-label">播放速度 <select id="allStationSpeed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></label><label class="inline-label" style="flex:1;min-width:220px">事件起始後 <input id="allStationTime" type="range" min="0" max="600" step="1" value="0" disabled></label><b id="allStationClock">0 秒</b></div>
+   <div class="metric-row"><div class="metric"><b id="allStationReady">0</b><span>完成計算測站</span></div><div class="metric"><b id="allStationReached">0</b><span>已取得震度測站</span></div><div class="metric"><b id="allStationMax">—</b><span>當下最高計測震度</span></div><div class="metric"><b id="allStationMaxCode">—</b><span>最高值測站</span></div></div><div class="small" id="allStationNetworkStats">K-NET：0 站｜KiK-net 地表：0 站</div>
+   <div class="small">圓點顏色與大小代表截至播放時間的累積研究估算值；灰色表示該站三分量記錄尚未開始或累積資料未達 0.3 秒。KiK-net 井下分量不與地表混合。注意：濾波使用完整記錄進行 FFT，故逐秒曲線是事後濾波的回放分析，不是因果式即時震度；完整事件估算值仍須與 JMA 官方測站值驗證。</div>
+  </div>
+  <div class="wave-propagation" style="margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:12px">
+   <h3>V5.21｜NIED 資料品質稽核與研究輸出</h3>
+   <p class="small">自動檢查 ZIP 內各測站三分量是否齊全，以及取樣頻率、記錄時間、記錄長度、校正係數與座標是否一致。此項稽核只檢查檔案標頭與分量組合，不會把標頭檢查當成波形品質或 JMA 演算法驗證。</p>
+   <div class="controls"><button id="runNiedAudit" type="button">執行資料品質稽核</button><button id="exportNiedAudit" type="button" disabled>匯出稽核 CSV</button><button id="exportNiedResults" type="button" disabled>匯出測站計算結果 CSV</button><span id="niedAuditStatus" class="small">請先匯入 NIED ZIP。</span></div>
+   <div class="metric-row">
+    <div class="metric"><b id="auditFiles">—</b><span>有效波形標頭</span></div>
+    <div class="metric"><b id="auditKnet">—</b><span>K-NET 完整三分量</span></div>
+    <div class="metric"><b id="auditKikSurface">—</b><span>KiK-net 地表完整三分量</span></div>
+    <div class="metric"><b id="auditKikBore">—</b><span>KiK-net 井下完整三分量</span></div>
+   </div>
+   <div class="small" id="niedAuditDetails">稽核尚未執行。完成後可下載逐站稽核表；測站計算結果需先完成上方「計算全部測站三分量」。</div>
+   <div class="small" style="margin-top:8px">JMA 對照限制：NIED 測站代碼與 JMA 震度站代碼並非同一套識別碼，且兩網測站位置可能不同。本版本不以最近鄰配對冒充同站驗證；需要另外取得可靠的站點對照表或逐站座標核對。</div>
+  </div>
+  <hr style="border-color:var(--line);margin:18px 0">
+  <h3>同測站多分量比較｜V5.8</h3>
+  <p class="small">選取同一測站、同一方向的兩筆以上波形，例如 KiK-net 的 NS1（井下）與 NS2（地表）。不同方向（NS／EW／UD）不可直接疊圖比較。</p>
+  <div class="controls"><label class="inline-label">選取比較波形（可複選） <select id="waveCompareSelect" multiple size="5" style="min-width:260px;max-width:100%"></select></label><button id="compareWaves" type="button">比較所選波形</button><button id="clearWaveCompare" type="button">清除比較</button></div>
+  <div id="waveCompareStatus" class="small">請先載入至少兩筆同測站、同方向的波形。</div>
+  <canvas id="waveCompareCanvas" class="wave" height="340"></canvas>
+  <div class="small" id="waveCompareMeta">時間軸以各筆記錄的起始時刻為 0 秒；若記錄時間不同，不代表已完成絕對時間同步。</div>
+  <div class="note">注意：波形振幅使用各檔案標頭的 Scale Factor。若檔案格式無法自動辨識，程式會標示待確認，不會把未校正的 counts 假裝成 gal。NIED 原始檔不直接提供 P 波／S 波到時；到時判讀需另行分析並標示方法。</div>
+ </section>
+ <section class="panel">
+  <h2>地震事件與餘震資料匯入</h2>
+  <p class="small">匯入 CSV，欄位可使用 time、lat、lon、depth、mag（時間、緯度、經度、深度、規模；大小寫不拘）。可用於 JMA／USGS 事件目錄。</p>
+  <div class="filebox"><input id="eventFile" type="file" accept=".csv,text/csv"><div id="eventStatus" class="small">尚未匯入事件資料。</div></div>
+  <div class="controls"><label class="inline-label"><input type="checkbox" id="showEvents" checked style="min-width:auto;flex:none">顯示事件圖層</label><button id="clearEvents" type="button">清除事件</button></div>
+  <div class="metric-row" id="eventMetrics"></div>
+ </section>
+ <section class="panel">
+  <h2>GIS 圖層匯入</h2>
+  <p class="small">支援 GeoJSON（點、線、多邊形）及含 lat／lon 欄位的 CSV 點資料，可匯入斷層線、滑移模型網格點、PGA／PGD 測站資料。上傳資料僅在本頁瀏覽器中處理。</p>
+  <div class="filebox"><input id="gisFile" type="file" accept=".geojson,.json,.csv,application/geo+json,application/json,text/csv"><div id="gisStatus" class="small">尚未匯入 GIS 圖層。</div></div>
+  <div class="controls"><label class="inline-label"><input type="checkbox" id="showGIS" checked style="min-width:auto;flex:none">顯示 GIS 圖層</label><button id="clearGIS" type="button">清除 GIS 圖層</button></div>
+  <div class="small">建議：斷層幾何使用 GeoJSON LineString／Polygon；PGA、PGD 或滑移量使用含座標與數值欄位的 CSV／GeoJSON。若是只有圖片的色階圖，需先地理配準或取得原始網格資料，不能直接當成精確 GIS 數值。</div>
+ </section>
+ <section class="panel wide">
+  <h2>研究資料判讀與來源</h2>
+  <ul>
+   <li><b>JMA 震度：</b>本頁內嵌的 2,900 筆為測站觸發紀錄摘要，適合呈現震度與 PGA 空間分布，不等同連續強震波形。</li>
+   <li><b>K-NET：</b>單站一般有 NS、EW、UD 三分量；資料需依各檔 Scale Factor 轉換為 gal。</li>
+   <li><b>KiK-net：</b>可比較井下與地表記錄，通常有 NS／EW／UD 各一組，分析時需確認 1／2 的位置標記與檔案標頭。</li>
+   <li><b>餘震與斷層：</b>需匯入可追溯來源的事件目錄或 GeoJSON。未匯入原始資料前，不會以示意圖推算數值。</li>
+   <li><b>測站點色階：</b>圓點顏色依各站計測震度連續對應；不對底圖進行區域插值或著色。測站值仍代表測站位置的觀測資料。</li>
+  </ul>
+  <div class="small">NIED K-NET／KiK-net：<a href="https://www.kyoshin.bosai.go.jp/en/" target="_blank" rel="noopener">官方資料入口</a> ・ <a href="https://www.kyoshin.bosai.go.jp/en/faq/" target="_blank" rel="noopener">ASCII 格式 FAQ</a> ・ DOI：10.17598/NIED.0004</div>
+ </section>
+</section>
+
+<section class="panel" style="margin-top:12px"><h2>資料完整性與限制</h2>
+<ul><li>已從你上傳的 <b>i2011.zip</b> 擷取本震事件區塊，共 2,901 筆測站紀錄；其中 1 筆測站於 2008 年已停止觀測，故不納入 2011 年有效測站地圖，保留 2,900 筆。</li>
+<li>已從你上傳的 <b>code_p.zip</b> 配對測站代碼、名稱、緯度、經度與觀測期間；座標採官方測站清單，不再使用行政區近似座標。</li>
+<li>JMA 震度代碼：A=5弱、B=5強、C=6弱、D=6強；數字 1–7 為相應震度。原始檔中的欠測值不會當作 0。</li>
+<li>這是本震測站觸發時段的摘要紀錄，不是連續時間序列；PGA 也不是完整強震波形。地震波動畫如需逐秒波形，仍須另外取得 K-NET／KiK-net 波形檔。</li>
+<li>地圖測站圓點依各站最終計測震度連續著色，不在底圖上進行區域插值著色。NIED 三分量面板可逐秒對目前選取測站的波形片段套用 JMA 頻率濾波公式與 0.3 秒門檻，顯示截至當下的計算值；並非官方即時震度發布。</li></ul>
+</section>
+<footer>資料：日本氣象廳 JMA「震度データ」2011 年檔案 i2011.zip、震度觀測點清單 code_p.zip。<br>
+<a style="color:#9bcaff" href="https://www.data.jma.go.jp/eqev/data/bulletin/shindo.html" target="_blank">JMA 官方資料頁</a> ・
+<a style="color:#9bcaff" href="https://www.data.jma.go.jp/eqev/data/bulletin/data/shindo/format_j.pdf" target="_blank">JMA 資料格式說明</a></footer>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const STATION_DATA_URL = './stations_311.json';
+let DATA = [];
+
+// 啟用 Canvas 渲染，2,900 個測站點動畫更流暢
+const map=L.map('map',{preferCanvas:true}).setView([38.6,141.2],6);
+const waveEpicenter=[38.103,142.860], waveLayer=L.layerGroup().addTo(map);
+const waveVelocities={p:6.0,s:3.5,surface:3.0};
+const EVENT_ORIGIN_MS=Date.UTC(2011,2,11,14,46,18,120); // 精確保留 0.12 秒
+
+function waveDistanceKm(lat1,lon1,lat2,lon2){
+ const rad=x=>x*Math.PI/180,R=6371;
+ const dLat=rad(lat2-lat1),dLon=rad(lon2-lon1);
+ const a=Math.sin(dLat/2)**2+Math.cos(rad(lat1))*Math.cos(rad(lat2))*Math.sin(dLon/2)**2;
+ return 2*R*Math.asin(Math.sqrt(a));
+}
+function jmaTriggerOffset(d){
+ const raw=String(d.trigger||'');
+ if(!/^\d{9}$/.test(raw))return null;
+ const day=Number(raw.slice(0,2)),hour=Number(raw.slice(2,4)),minute=Number(raw.slice(4,6)),second=Number(raw.slice(6,9))/10;
+ if(day!==11||hour>23||minute>59||second>=60)return null;
+ return hour*3600+minute*60+second-(14*3600+46*60+18.12);
+}
+
+function prepareStations(rawList){
+ return (Array.isArray(rawList)?rawList:[]).map(d=>{
+  const item={...d};
+  item._offset=jmaTriggerOffset(item);
+  item._distKm=waveDistanceKm(waveEpicenter[0],waveEpicenter[1],item.lat,item.lon);
+  item._sArrival=Math.sqrt(item._distKm*item._distKm+24*24)/3.5;
+  return item;
+ });
+}
+
+const waveSource=L.circleMarker(waveEpicenter,{radius:7,color:'#fff',weight:2,fillColor:'#e63946',fillOpacity:1}).bindTooltip('2011-03-11 東日本大地震震央（簡化模型位置）').addTo(waveLayer);
+const waveCircles={
+ p:L.circle(waveEpicenter,{radius:0,color:'#58b8ff',weight:3,opacity:0,fill:false,dashArray:'7 5'}).addTo(waveLayer),
+ s:L.circle(waveEpicenter,{radius:0,color:'#ffb454',weight:3,opacity:0,fill:false,dashArray:'7 5'}).addTo(waveLayer),
+ surface:L.circle(waveEpicenter,{radius:0,color:'#e879f9',weight:3,opacity:0,fill:false,dashArray:'3 6'}).addTo(waveLayer)
+};
+let waveElapsed=0,wavePlaying=false,waveLastFrame=0,waveRaf=null;
+
+function updateWaveAnimation(){
+ const t=waveElapsed,mode=document.getElementById('waveMode').value,observedMode=mode==='observed';
+ const showAll=document.getElementById('stationVisibility').value==='all';
+ for(const key of ['p','s','surface']){
+  const visible=!observedMode&&(mode==='all'||mode===key);
+  waveCircles[key].setStyle({opacity:visible&&t>0?.95:0});
+  waveCircles[key].setRadius(waveVelocities[key]*t*1000);
+ }
+ const absolute=new Date(EVENT_ORIGIN_MS+t*1000);
+ const hh=String(absolute.getUTCHours()).padStart(2,'0'),mm=String(absolute.getUTCMinutes()).padStart(2,'0');
+ const ss=(absolute.getUTCSeconds()+absolute.getUTCMilliseconds()/1000).toFixed(1).padStart(4,'0');
+ document.getElementById('waveClock').textContent=`${hh}:${mm}:${ss}`;
+
+ let reachedCount=0;
+ markers.forEach(m=>{
+  const d=m.stationData; if(!d)return;
+  const reached=observedMode?(d._offset!==null&&t>=d._offset):(t>=d._sArrival);
+  if(reached)reachedCount++;
+  const shown=showAll||reached;
+  if(m._shown!==shown){
+   m._shown=shown;
+   m.setStyle({opacity:shown?0.88:0,fillOpacity:shown?0.88:0,weight:shown?1:0});
+  }
+ });
+
+ document.getElementById('pRadius').textContent=observedMode?reachedCount.toLocaleString():(waveVelocities.p*t).toFixed(0)+' km';
+ document.getElementById('pMetricLabel').textContent=observedMode?'已觸發測站數':'P 波前（模型）';
+ document.getElementById('sMetricLabel').textContent=observedMode?'JMA 測站觸發資料':'S 波前（模型）';
+ document.getElementById('sRadius').textContent=observedMode?'JMA':(waveVelocities.s*t).toFixed(0)+' km';
+ document.getElementById('surfaceRadius').textContent=(waveVelocities.surface*t).toFixed(0)+' km';
+ document.getElementById('waveTime').value=Math.round(t);
+ if(typeof updateMapStationStatus==='function')updateMapStationStatus();
+}
+function stopWaveAnimation(){wavePlaying=false;if(waveRaf!==null)cancelAnimationFrame(waveRaf);waveRaf=null;document.getElementById('wavePlay').textContent='▶ 播放';}
+function waveFrame(ts){
+ if(!wavePlaying)return;
+ if(!waveLastFrame)waveLastFrame=ts;
+ const dt=Math.min((ts-waveLastFrame)/1000,.1);waveLastFrame=ts;
+ waveElapsed=Math.min(600,waveElapsed+dt*Number(document.getElementById('waveSpeed').value||1));
+ updateWaveAnimation();
+ if(waveElapsed>=600){stopWaveAnimation();return;}
+ waveRaf=requestAnimationFrame(waveFrame);
+}
+document.getElementById('wavePlay').addEventListener('click',()=>{
+ if(wavePlaying){stopWaveAnimation();return;}
+ if(waveElapsed>=600)waveElapsed=0;
+ wavePlaying=true;waveLastFrame=0;document.getElementById('wavePlay').textContent='Ⅱ 暫停';waveRaf=requestAnimationFrame(waveFrame);
+});
+document.getElementById('waveReset').addEventListener('click',()=>{stopWaveAnimation();waveElapsed=0;updateWaveAnimation()});
+document.getElementById('waveTime').addEventListener('input',e=>{stopWaveAnimation();waveElapsed=Number(e.target.value);updateWaveAnimation()});
+document.getElementById('waveMode').addEventListener('change',updateWaveAnimation);
+
+// V5.21：支援 Esri 街道圖、Esri 地形圖與 OpenStreetMap 多底圖備援切換。
+const baseMapStatus=document.getElementById('baseMapStatus');
+let activeBaseLayer=null, baseMapErrorCount=0, baseMapSuccessCount=0, baseMapTimer=null;
+const baseMapLayers={
+ esri:()=>L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
+   maxZoom:19,attribution:'Tiles © Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors',crossOrigin:true
+ }),
+ topo:()=>L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{
+   maxZoom:19,attribution:'Tiles © Esri',crossOrigin:true
+ }),
+ osm:()=>L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+   maxZoom:19,attribution:'© OpenStreetMap contributors'
+ })
+};
+function setBaseMap(provider,automatic=false){
+ if(baseMapTimer){clearTimeout(baseMapTimer);baseMapTimer=null;}
+ if(activeBaseLayer){map.removeLayer(activeBaseLayer);activeBaseLayer=null;}
+ baseMapErrorCount=0;baseMapSuccessCount=0;
+ const selector=document.getElementById('baseMapProvider');
+ if(selector)selector.value=provider;
+ if(provider==='none'||!baseMapLayers[provider]){
+   baseMapStatus.textContent=automatic
+     ?'底圖載入失敗或逾時，已切換為無底圖模式；測站與分析圖層仍可使用。'
+     :'已關閉外部底圖；測站、震央與分析圖層仍可使用。';
+   return;
+ }
+ activeBaseLayer=baseMapLayers[provider]();
+ activeBaseLayer.on('tileload',()=>{
+   baseMapSuccessCount++;
+   if(baseMapSuccessCount>0){
+     baseMapStatus.textContent=`${provider.toUpperCase()} 底圖已成功載入。`;
+     if(baseMapTimer){clearTimeout(baseMapTimer);baseMapTimer=null;}
+   }
+ });
+ activeBaseLayer.on('tileerror',()=>{
+   baseMapErrorCount++;
+   if(baseMapErrorCount>=4 && baseMapSuccessCount===0){
+     setBaseMap('none',true);
+   }else if(baseMapErrorCount>=4){
+     baseMapStatus.textContent='部分圖磚載入失敗；已載入區域保留，測站資料不受影響。';
+   }
+ });
+ activeBaseLayer.addTo(map);
+ baseMapStatus.textContent=`正在載入 ${provider.toUpperCase()} 底圖…`;
+ baseMapTimer=setTimeout(()=>{
+   if(baseMapSuccessCount===0 && activeBaseLayer){
+     setBaseMap('none',true);
+   }
+ },12000);
+}
+document.getElementById('baseMapProvider').addEventListener('change',e=>setBaseMap(e.target.value));
+setBaseMap('esri');
+
+const colors={'7':'#7d2cff','6強':'#d62828','6弱':'#f06a26','5強':'#f0a128','5弱':'#e4d43b','4':'#42b883','3':'#4f9edb','2':'#6f80c7','1':'#9b9ba5','有感・階級不明':'#888'};
+const intensityRank={'7':9,'6強':8,'6弱':7,'5強':6,'5弱':5,'4':4,'3':3,'2':2,'1':1};
+const fmt=v=>v==null?'—':Number(v).toLocaleString('zh-TW',{maximumFractionDigits:1});
+let markers=[],filtered=[],page=0,selected=null;
+document.getElementById('legend').innerHTML=Object.entries(colors).map(([k,v])=>`<span><i class="dot" style="background:${v}"></i>${k}</span>`).join('');
+function markerColor(d){
+ if(document.getElementById('mapMode').value==='pga'){
+  if(d.pga==null)return '#777';
+  return d.pga>=2000?'#b5172b':d.pga>=1000?'#e85d04':d.pga>=500?'#f4a261':d.pga>=100?'#e9c46a':'#2a9d8f';
+ }
+ const gradientOn=document.getElementById('showIntensityGradient')?.checked;
+ if(gradientOn){const v=intensityValue(d);if(v!==null)return intensityColor(v);}
+ return colors[d.intensity]||'#888';
+}
+function markerRadius(d){
+ const v=intensityValue(d);
+ return v===null?5:Math.max(4,Math.min(10,4.2+v*.72));
+}
+function drawMarkers(){
+ markers.forEach(m=>map.removeLayer(m));markers=[];
+ const strong=document.getElementById('onlyStrong').checked;
+ const showAll=document.getElementById('stationVisibility').value==='all';
+ DATA.forEach(d=>{if(strong && (intensityRank[d.intensity]||0)<5)return;
+ const m=L.circleMarker([d.lat,d.lon],{radius:markerRadius(d),weight:1,color:'#101115',fillColor:markerColor(d),fillOpacity:.88});
+ const triggerText=d._offset===null?'缺值':`${d._offset.toFixed(1)} s`;
+ m.bindTooltip(`${d.name}<br>JMA 震度 ${d.intensity}｜計測 ${fmt(d.measured)}<br>PGA ${fmt(d.pga)} gal｜觸發：${triggerText}`);
+ m.stationData=d;
+ const reached=d._offset!==null&&waveElapsed>=d._offset;
+ const visible=showAll||reached;
+ m._shown=visible;
+ m.setStyle({opacity:visible?1:0,fillOpacity:visible?.88:0,weight:visible?1:0});
+ m.on('click',()=>{
+  const modeNow=document.getElementById('waveMode').value;
+  let canOpen=false;
+  if(document.getElementById('stationVisibility').value==='all')canOpen=true;
+  else if(modeNow==='observed'){canOpen=d._offset!==null&&waveElapsed>=d._offset;}
+  else {canOpen=waveElapsed>=d._sArrival;}
+  if(canOpen)showDetail(d);
+ });
+ m.addTo(map);markers.push(m);
+ });
+}
+function intensityValue(d){
+ if(Number.isFinite(d.measured))return d.measured;
+ const fallback={'1':1,'2':2,'3':3,'4':4,'5弱':4.75,'5強':5.25,'6弱':5.75,'6強':6.25,'7':6.75};
+ return fallback[d.intensity]??null;
+}
+const intensityStops=[
+ [0.0,[120,145,190]],[1.0,[105,128,205]],[2.0,[92,155,215]],[3.0,[65,174,150]],
+ [4.0,[220,205,65]],[4.5,[240,165,45]],[5.0,[239,112,38]],[5.5,[220,55,40]],
+ [6.0,[185,30,45]],[6.5,[130,35,115]],[7.0,[100,25,150]]
+];
+function intensityColor(v){
+ v=Math.max(0,Math.min(7,v));let i=0;while(i<intensityStops.length-2&&v>intensityStops[i+1][0])i++;
+ const [a,ca]=intensityStops[i],[b,cb]=intensityStops[i+1],f=(v-a)/(b-a);
+ const rgb=ca.map((x,k)=>Math.round(x+(cb[k]-x)*f));return `rgb(${rgb.join(',')})`;
+}
+document.getElementById('showIntensityGradient').addEventListener('change',()=>{
+ drawMarkers();updateWaveAnimation();
+});
+
+function showDetail(d){selected=d;document.getElementById('selectedName').textContent=d.name;document.getElementById('selectedId').textContent='測站代碼：'+d.id;
+ const rows=[['JMA 震度',d.intensity],['計測震度',d.measured==null?'—':d.measured.toFixed(1)],['合成 PGA',d.pga==null?'—':fmt(d.pga)+' gal'],['南北分量 N',d.n==null?'—':fmt(d.n)+' gal'],['東西分量 E',d.e==null?'—':fmt(d.e)+' gal'],['上下分量 Z',d.z==null?'—':fmt(d.z)+' gal'],['緯度',d.lat.toFixed(5)],['經度',d.lon.toFixed(5)]];
+ document.getElementById('detail').innerHTML=rows.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
+ map.setView([d.lat,d.lon],Math.max(map.getZoom(),7));
+}
+function updateTable(){
+ const q=document.getElementById('search').value.trim().toLowerCase(),f=document.getElementById('intensityFilter').value,s=document.getElementById('sort').value;
+ filtered=DATA.filter(d=>(!q||d.name.toLowerCase().includes(q)||d.id.includes(q))&&(!f||d.intensity===f));
+ filtered.sort((a,b)=>s==='pga'?(b.pga??-1)-(a.pga??-1):s==='name'?a.name.localeCompare(b.name):((intensityRank[b.intensity]||0)-(intensityRank[a.intensity]||0))||((b.pga??-1)-(a.pga??-1)));
+ const pages=Math.max(1,Math.ceil(filtered.length/50));page=Math.min(page,pages-1);
+ document.getElementById('tbody').innerHTML=filtered.slice(page*50,page*50+50).map(d=>`<tr data-id="${d.id}"><td>${d.name} <span class="muted">(${d.id})</span></td><td class="int">${d.intensity}</td><td>${fmt(d.measured)}</td><td>${fmt(d.pga)}</td><td>${d.lat.toFixed(4)}</td><td>${d.lon.toFixed(4)}</td></tr>`).join('');
+ document.querySelectorAll('#tbody tr').forEach(tr=>tr.addEventListener('click',()=>{const d=DATA.find(x=>x.id===tr.dataset.id);showDetail(d)}));
+ document.getElementById('pageInfo').textContent=`${filtered.length.toLocaleString()} 筆｜第 ${page+1}/${pages} 頁`;
+}
+function drawChart(){
+ const c=document.getElementById('chart'),ctx=c.getContext('2d'),w=c.clientWidth,h=280,ratio=window.devicePixelRatio||1;
+ c.width=w*ratio;c.height=h*ratio;ctx.scale(ratio,ratio);ctx.clearRect(0,0,w,h);
+ const left=42,right=12,top=12,bottom=34,pw=w-left-right,ph=h-top-bottom;
+ ctx.strokeStyle='#424650';ctx.fillStyle='#b8bdc8';ctx.font='11px sans-serif';
+ for(let i=0;i<=7;i++){let x=left+pw*i/7;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+ph);ctx.stroke();ctx.fillText(i.toString(),x-3,top+ph+16)}
+ const maxY=3000;
+ for(let i=0;i<=5;i++){let y=top+ph-ph*i/5;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(left+pw,y);ctx.stroke();ctx.fillText(String(i*600),4,y+4)}
+ ctx.fillText('計測震度',left+pw/2-20,h-4);ctx.save();ctx.translate(12,top+ph/2);ctx.rotate(-Math.PI/2);ctx.fillText('PGA (gal)',0,0);ctx.restore();
+ DATA.forEach(d=>{if(d.measured==null||d.pga==null)return;let x=left+pw*Math.max(0,Math.min(7,d.measured))/7,y=top+ph*(1-Math.min(maxY,d.pga)/maxY);ctx.globalAlpha=.55;ctx.fillStyle=colors[d.intensity]||'#aaa';ctx.beginPath();ctx.arc(x,y,2.4,0,Math.PI*2);ctx.fill()});ctx.globalAlpha=1;
+}
+['search','intensityFilter','sort'].forEach(id=>document.getElementById(id).addEventListener(id==='search'?'input':'change',()=>{page=0;updateTable()}));
+document.getElementById('prev').onclick=()=>{page=Math.max(0,page-1);updateTable()};
+document.getElementById('next').onclick=()=>{page=Math.min(Math.ceil(filtered.length/50)-1,page+1);updateTable()};
+['mapMode','onlyStrong','stationVisibility'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{drawMarkers();updateWaveAnimation();updateMapStationStatus();}));
+function fitAllStations(){
+ const pts=DATA.filter(d=>Number.isFinite(d.lat)&&Number.isFinite(d.lon)).map(d=>[d.lat,d.lon]);
+ if(!pts.length)return;
+ map.fitBounds(L.latLngBounds(pts).pad(0.04),{animate:false});
+}
+function updateMapStationStatus(){
+ const strong=document.getElementById('onlyStrong').checked;
+ const visibleCount=DATA.filter(d=>!strong||(intensityRank[d.intensity]||0)>=5).length;
+ const mode=document.getElementById('stationVisibility').value;
+ document.getElementById('mapStationStatus').textContent=mode==='all'?`完整測站檢視：${visibleCount.toLocaleString()} / ${DATA.length.toLocaleString()} 筆測站顯示；不受動畫時間影響。`:`動畫時序檢視：目前已觸發 ${DATA.filter(d=>d._offset!==null&&waveElapsed>=d._offset&&(!strong||(intensityRank[d.intensity]||0)>=5)).length.toLocaleString()} / ${visibleCount.toLocaleString()} 筆符合篩選的測站。`;
+}
+document.getElementById('fitAllStations').addEventListener('click',fitAllStations);
+function initDashboard(){
+ stopWaveAnimation();
+ waveElapsed=0;
+ filtered=[...DATA];
+ page=0;
+ selected=DATA.find(d=>d.id==='2205220')||DATA[0]||null;
+ document.getElementById('nStations').textContent=DATA.length.toLocaleString();
+ document.getElementById('badgeStationCount').textContent=`${DATA.length.toLocaleString()} 筆有效測站紀錄`;
+ const pgaList=DATA.filter(d=>d.pga!=null).map(d=>d.pga);
+ document.getElementById('nPga').textContent=pgaList.length.toLocaleString();
+ document.getElementById('maxPga').textContent=pgaList.length?fmt(Math.max(...pgaList)):'—';
+ if(selected)showDetail(selected);
+ drawMarkers();updateTable();drawChart();updateWaveAnimation();updateMapStationStatus();fitAllStations();
+}
+async function loadStationsData(overrideList=null){
+ const statusEl=document.getElementById('mapStationStatus');
+ if(overrideList){
+  DATA=prepareStations(overrideList);
+  initDashboard();
+  statusEl.textContent=`已匯入外部 JSON：${DATA.length.toLocaleString()} 筆測站。`;
+  return;
+ }
+ statusEl.textContent='正在載入外部測站資料 stations_311.json…';
+ try{
+  const res=await fetch(STATION_DATA_URL,{cache:'no-store'});
+  if(!res.ok)throw new Error(`HTTP ${res.status}`);
+  const raw=await res.json();
+  DATA=prepareStations(raw);
+  initDashboard();
+ }catch(err){
+  console.warn('stations_311.json 載入失敗：',err);
+  document.getElementById('nStations').textContent='0';
+  document.getElementById('badgeStationCount').textContent='0 筆有效測站紀錄';
+  document.getElementById('nPga').textContent='0';
+  document.getElementById('maxPga').textContent='—';
+  statusEl.textContent='無法載入 stations_311.json（請確認同層有此檔案並透過 GitHub Pages 或本機伺服器開啟，或改用下方 JSON 匯入）。';
+ }
+}
+document.getElementById('stationJsonFile')?.addEventListener('change',async e=>{
+ const file=e.target.files?.[0];
+ if(!file)return;
+ try{
+  const parsed=JSON.parse(await file.text());
+  await loadStationsData(parsed);
+ }catch(err){
+  document.getElementById('mapStationStatus').textContent='JSON 解析失敗：請確認檔案為測站陣列格式。';
+ }
+});
+window.addEventListener('resize',drawChart);
+loadStationsData();
+
+const waveRecords=[]; let eventLayer=L.layerGroup().addTo(map), gisLayer=L.layerGroup().addTo(map);
+const byId=id=>document.getElementById(id);
+function headerValue(lines,label){
+ const line=lines.find(x=>x.toLowerCase().startsWith(label.toLowerCase()));
+ return line ? line.slice(label.length).trim() : '';
+}
+function parseWaveText(text,name){
+ const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/);
+ const station=headerValue(lines,'Station Code'),direction=headerValue(lines,'Dir.');
+ const recordTime=headerValue(lines,'Record Time'),freqText=headerValue(lines,'Sampling Freq(Hz)');
+ const durationText=headerValue(lines,'Duration Time(s)'),scaleText=headerValue(lines,'Scale Factor');
+ const fm=freqText.match(/[\d.]+/),freq=fm?Number(fm[0]):null;
+ const sm=scaleText.match(/([+-]?(?:\d+\.?\d*|\.\d+))\s*\(gal\)\s*\/\s*([+-]?(?:\d+\.?\d*|\.\d+))/i);
+ const scale=sm?Number(sm[1])/Number(sm[2]):null,raw=[];
+ for(let i=17;i<lines.length;i++){const line=lines[i].trim();if(!line)continue;const vals=line.split(/\s+/).map(Number).filter(Number.isFinite);if(vals.length)raw.push(...vals)}
+ const base=name.split('/').pop().toUpperCase(),token=(base.match(/\.(NS1|EW1|UD1|NS2|EW2|UD2|NS|EW|UD)$/)||[])[1]||'';
+ const names={'NS1':'NS1（井下）','EW1':'EW1（井下）','UD1':'UD1（井下）','NS2':'NS2（地表）','EW2':'EW2（地表）','UD2':'UD2（地表）','NS':'NS（南北）','EW':'EW（東西）','UD':'UD（垂直）'};
+ const mean=raw.length?raw.reduce((a,b)=>a+b,0)/raw.length:0;
+ const values=scale==null?[]:raw.map(v=>(v-mean)*scale);
+ return {name,station:station||'未辨識',direction,component:names[token]||direction||'未知',frequency:freq,scale,scaleText,recordTime,duration:durationText,header:lines.slice(0,17).join('\n'),raw,values,needsScale:scale==null,maxHeader:headerValue(lines,'Max. Acc. (gal)')};
+}
+function wavePGA(r){return r.values.length?Math.max(...r.values.map(Math.abs)):null}
+function refreshWaveSelect(){const sel=byId('waveSelect');sel.innerHTML=waveRecords.map((r,i)=>`<option value="${i}">${r.station}｜${r.component}｜${r.name}</option>`).join('')||'<option value="">尚無資料</option>';if(typeof refreshWaveCompareSelect==='function')refreshWaveCompareSelect();}
+function drawWave(){const idx=Number(byId('waveSelect').value),r=waveRecords[idx],c=byId('waveCanvas');const ctx=c.getContext('2d'),w=c.clientWidth||800,h=300,ratio=devicePixelRatio||1;c.width=w*ratio;c.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);ctx.fillStyle='#b8bdc8';ctx.strokeStyle='#353b46';ctx.font='11px sans-serif';
+ if(!r){ctx.fillText('請先匯入 K-NET／KiK-net ASCII 波形檔',18,28);byId('waveMetrics').innerHTML='';byId('waveMeta').textContent='波形尚未載入。';return}
+ const vals=r.values,fs=Number(r.frequency),limit=Math.max(1,Number(byId('waveWindow').value)||200),n=fs>0?Math.min(vals.length,Math.floor(limit*fs)):vals.length,arr=vals.slice(0,n),max=arr.length?Math.max(...arr.map(Math.abs)):1;
+ const L=52,R=12,T=15,B=35,pw=w-L-R,ph=h-T-B;for(let i=0;i<=4;i++){const y=T+ph*i/4;ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+pw,y);ctx.stroke();ctx.fillText((max*(1-2*i/4)).toFixed(1),4,y+4)}
+ for(let i=0;i<=5;i++){const x=L+pw*i/5;ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,T+ph);ctx.stroke();ctx.fillText((limit*i/5).toFixed(0)+' s',x-9,h-10)}
+ ctx.strokeStyle='#75baff';ctx.lineWidth=1;ctx.beginPath();for(let i=0;i<arr.length;i++){const x=L+pw*(arr.length<=1?0:i/(arr.length-1)),y=T+ph*(.5-.48*arr[i]/(max||1));if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();
+ const pga=wavePGA(r);byId('waveMetrics').innerHTML=`<div class="metric"><b>${r.station}</b><span>測站代碼</span></div><div class="metric"><b>${r.frequency??'—'} Hz</b><span>取樣頻率</span></div><div class="metric"><b>${pga==null?'待校正':pga.toFixed(1)+' gal'}</b><span>本檔最大絕對振幅</span></div><div class="metric"><b>${r.raw.length.toLocaleString()}</b><span>資料點數</span></div>`;
+ byId('waveMeta').textContent=`檔案：${r.name}｜分量：${r.component}｜記錄時間：${r.recordTime||'標頭未辨識'}｜Scale Factor：${r.scale??'未辨識'}｜顯示 ${arr.length.toLocaleString()} 點。${r.needsScale?'此檔未辨識 Scale Factor，暫不繪製換算後波形。':'縱軸單位：gal；時間由資料點與取樣頻率換算。'}`;
+}
+byId('waveFiles').addEventListener('change',async e=>{const files=[...e.target.files];let ok=0;for(const f of files){try{const r=parseWaveText(await f.text(),f.name);if(!r.raw.length)throw Error('找不到數值時間序列');waveRecords.push(r);ok++}catch(err){console.warn(f.name,err)}}refreshWaveSelect();if(typeof refreshLiveIntensityGroups==='function')refreshLiveIntensityGroups();byId('waveStatus').textContent=`已讀取 ${ok}/${files.length} 個檔案；累計 ${waveRecords.length} 個波形。請逐一檢查測站、分量、取樣頻率與 Scale Factor。`;drawWave()});
+
+let zipWaveArchive=null,zipWaveEntries=[],waveCatalog=[];
+const niedStationLayer=L.layerGroup().addTo(map);
+let niedStationRows=[];
+function headerFieldFromText(txt,label){
+ const line=txt.split(/\r?\n/).slice(0,24).find(x=>x.toLowerCase().startsWith(label.toLowerCase()));
+ return line?line.slice(label.length).trim():'';
+}
+async function buildNiedStationLayer(){
+ if(!zipWaveArchive||!zipWaveEntries.length){byId('niedStationStatus').textContent='請先匯入 NIED ZIP。';return}
+ const button=byId('buildNiedStations');button.disabled=true;
+ byId('niedStationStatus').textContent='正在整理 ZIP 測站標頭；大型檔案可能需要數分鐘……';
+ try{
+  const chosen=new Map();
+  for(const entry of zipWaveEntries){
+   const basename=entry.name.split('/').pop();
+   const token=(basename.match(/\.(NS1|EW1|UD1|NS2|EW2|UD2|NS|EW|UD)$/i)||[])[1];
+   if(!token)continue;
+   const preliminary=basename.replace(/\.(NS1|EW1|UD1|NS2|EW2|UD2|NS|EW|UD)$/i,'').slice(0,12);
+   if(!chosen.has(preliminary))chosen.set(preliminary,entry);
+  }
+  const entries=[...chosen.values()],rows=new Array(entries.length);let next=0,done=0;
+  async function worker(){
+   while(true){
+    const i=next++;if(i>=entries.length)return;
+    const entry=entries[i];
+    try{
+     const txt=await entry.async('string');
+     const station=headerFieldFromText(txt,'Station Code');
+     const lat=Number(headerFieldFromText(txt,'Station Lat.'));
+     const lon=Number(headerFieldFromText(txt,'Station Long.'));
+     const height=Number(headerFieldFromText(txt,'Station Height(m)'));
+     if(station&&Number.isFinite(lat)&&Number.isFinite(lon)&&lat>=20&&lat<=50&&lon>=120&&lon<=155){
+      rows[i]={station,lat,lon,height:Number.isFinite(height)?height:null,network:/\/kik\//i.test(entry.name)?'KiK-net':'K-NET',source:entry.name};
+     }
+    }catch(err){console.warn('NIED station header failed',entry.name,err)}
+    done++;if(done%40===0||done===entries.length)byId('niedStationStatus').textContent=`測站標頭解析中：${done.toLocaleString()} / ${entries.length.toLocaleString()}`;
+   }
+  }
+  await Promise.all(Array.from({length:Math.min(4,entries.length)},worker));
+  const unique=new Map();for(const r of rows.filter(Boolean))if(!unique.has(r.station))unique.set(r.station,r);
+  niedStationRows=[...unique.values()];niedStationLayer.clearLayers();
+  for(const r of niedStationRows){
+   const color=r.network==='K-NET'?'#55b8ff':'#d58bff';
+   L.circleMarker([r.lat,r.lon],{radius:4,color:'#fff',weight:1,fillColor:color,fillOpacity:.88})
+    .bindPopup(`<b>${r.station}</b><br>${r.network}<br>緯度：${r.lat.toFixed(4)}°<br>經度：${r.lon.toFixed(4)}°<br>測站高程：${r.height===null?'未提供':r.height+' m'}<br><small>座標來源：NIED ASCII 標頭</small>`)
+    .bindTooltip(`${r.station}｜${r.network}`).addTo(niedStationLayer);
+  }
+  if(!byId('showNiedStations').checked)map.removeLayer(niedStationLayer);
+  if(niedStationRows.length){const bounds=L.latLngBounds(niedStationRows.map(r=>[r.lat,r.lon]));if(bounds.isValid())map.fitBounds(bounds.pad(.05),{animate:false});}
+  byId('niedStationStatus').textContent=`完成：${niedStationRows.length.toLocaleString()} 個唯一測站（K-NET ${niedStationRows.filter(x=>x.network==='K-NET').length}、KiK-net ${niedStationRows.filter(x=>x.network==='KiK-net').length}）。座標取自各站 NIED ASCII 標頭。`;
+ }catch(err){console.error(err);byId('niedStationStatus').textContent='測站圖層建立失敗；請重新匯入 ZIP 後再試。'}
+ finally{button.disabled=false}
+}
+byId('buildNiedStations').addEventListener('click',buildNiedStationLayer);
+byId('showNiedStations').addEventListener('change',e=>{if(e.target.checked)niedStationLayer.addTo(map);else map.removeLayer(niedStationLayer)});
+async function scanAllNiedWaveCatalog(){
+ waveCatalog=new Array(zipWaveEntries.length);let next=0,done=0,valid=0;
+ async function worker(){
+  while(true){
+   const i=next++;if(i>=zipWaveEntries.length)return;
+   const entry=zipWaveEntries[i];
+   try{
+    const txt=await entry.async('string');
+    const station=headerFieldFromText(txt,'Station Code')||'未辨識';
+    const lat=Number(headerFieldFromText(txt,'Station Lat.'));
+    const lon=Number(headerFieldFromText(txt,'Station Long.'));
+    const height=Number(headerFieldFromText(txt,'Station Height(m)'));
+    const freqText=headerFieldFromText(txt,'Sampling Freq(Hz)');
+    const duration=Number(headerFieldFromText(txt,'Duration Time(s)'));
+    const scale=headerFieldFromText(txt,'Scale Factor');
+    const maxAcc=Number(headerFieldFromText(txt,'Max. Acc. (gal)'));
+    const recordTime=headerFieldFromText(txt,'Record Time');
+    const originTime=headerFieldFromText(txt,'Origin Time');
+    const direction=headerFieldFromText(txt,'Dir.');
+    const token=(entry.name.split('/').pop().match(/\.(NS1|EW1|UD1|NS2|EW2|UD2|NS|EW|UD)$/i)||[])[1]||'';
+    const network=/\/kik\//i.test(entry.name)?'KiK-net':'K-NET';
+    waveCatalog[i]={index:i,name:entry.name,filename:entry.name.split('/').pop(),station,network,lat:Number.isFinite(lat)?lat:null,lon:Number.isFinite(lon)?lon:null,height:Number.isFinite(height)?height:null,frequency:Number((freqText.match(/[\d.]+/)||[])[0])||null,duration:Number.isFinite(duration)?duration:null,scale,maxAcc:Number.isFinite(maxAcc)?maxAcc:null,recordTime,originTime,direction,component:token};
+    valid++;
+   }catch(err){waveCatalog[i]={index:i,name:entry.name,filename:entry.name.split('/').pop(),error:true};}
+   done++;
+   if(done%25===0||done===zipWaveEntries.length){byId('waveStatus').textContent=`正在自動匯入全部波形索引：${done.toLocaleString()} / ${zipWaveEntries.length.toLocaleString()}（有效標頭 ${valid.toLocaleString()}）`;}
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(3,zipWaveEntries.length)},worker));
+ byId('zipEntrySelect').innerHTML=waveCatalog.map((r,i)=>`<option value="${i}">${r.station||'未知測站'}｜${r.network||''}｜${r.component||'未知分量'}｜${r.filename}</option>`).join('');
+ byId('zipEntryBox').style.display=zipWaveEntries.length?'flex':'none';
+ if(typeof refreshLiveIntensityGroups==='function')refreshLiveIntensityGroups();
+ return valid;
+}
+async function importNiedZipData(zipInput, sourceLabel){
+ if(typeof JSZip==='undefined'){byId('waveStatus').textContent='ZIP 元件載入失敗；請確認網路可載入 JSZip。';return}
+ byId('waveStatus').textContent=`正在讀取${sourceLabel}……`;
+ try{
+  waveRecords.length=0;waveCatalog=[];niedStationRows=[];
+  zipWaveArchive=await JSZip.loadAsync(zipInput);
+  zipWaveEntries=Object.values(zipWaveArchive.files).filter(x=>!x.dir&&/\/(?:knet|kik)\/ascii\//i.test(x.name));
+  if(!zipWaveEntries.length)throw Error('ZIP 中找不到 /knet/ 或 /kik/ ASCII 波形資料夾');
+  byId('waveStatus').textContent=`ZIP 已開啟：找到 ${zipWaveEntries.length.toLocaleString()} 個波形檔，開始自動讀取全部標頭與測站資料……`;
+  const valid=await scanAllNiedWaveCatalog();
+  await buildNiedStationLayer();
+  byId('zipEntrySelect').value='0';
+  await loadZipWaveEntry(0);
+  byId('waveStatus').textContent=`全部資料索引完成：${zipWaveEntries.length.toLocaleString()} 個波形檔、${valid.toLocaleString()} 個有效檔案標頭、${niedStationRows.length.toLocaleString()} 個唯一測站。`;
+ }catch(err){console.error(err);zipWaveArchive=null;zipWaveEntries=[];waveCatalog=[];byId('waveStatus').textContent='NIED ZIP 匯入失敗：'+(err?.message||'請確認資料包完整及可用記憶體。')}
+}
+const BUILTIN_NIED_PARTS = [
+'20110311144600_ascii.zip.part00',
+'20110311144600_ascii.zip.part01',
+'20110311144600_ascii.zip.part02',
+'20110311144600_ascii.zip.part03',
+'20110311144600_ascii.zip.part04',
+'20110311144600_ascii.zip.part05',
+'20110311144600_ascii.zip.part06',
+'20110311144600_ascii.zip.part07'];
+byId('loadBuiltinNied').addEventListener('click',async()=>{
+ const btn=byId('loadBuiltinNied');btn.disabled=true;
+ try{
+  const blobs=[];let total=0;
+  for(let i=0;i<BUILTIN_NIED_PARTS.length;i++){
+   const name=BUILTIN_NIED_PARTS[i];
+   byId('waveStatus').textContent=`正在載入內建 NIED 資料 ${i+1}/${BUILTIN_NIED_PARTS.length}：${name}……`;
+   const response=await fetch(name);
+   if(!response.ok)throw Error(`找不到資料分割檔 ${name}。請確認所有 part 檔與 HTML 位於同一資料夾，並使用啟動程式開啟。`);
+   const blob=await response.blob();total+=blob.size;blobs.push(blob);
+  }
+  byId('waveStatus').textContent=`內建資料已讀取（${(total/1024/1024).toFixed(1)} MB），開始解壓與索引……`;
+  const zipBlob=new Blob(blobs,{type:'application/zip'});
+  await importNiedZipData(zipBlob,'內建 NIED ZIP');
+ }catch(err){console.error(err);byId('waveStatus').textContent='內建 NIED 資料載入失敗：'+(err?.message||'請確認資料包完整。')}
+ finally{btn.disabled=false;}
+});
+byId('waveZip').addEventListener('change',async e=>{
+ const f=e.target.files[0];if(!f)return;
+ await importNiedZipData(f,'外部 NIED ZIP');
+});
+async function loadZipWaveEntry(index){
+ const entry=zipWaveEntries[index];if(!entry||!zipWaveArchive)return;
+ byId('zipEntrySelect').value=String(index);
+ byId('waveStatus').textContent=`正在解壓縮波形 ${index+1}/${zipWaveEntries.length}：${entry.name.split('/').pop()}……`;
+ try{
+  const r=parseWaveText(await entry.async('string'),entry.name);
+  if(!r.raw.length)throw Error('no samples');
+  const duplicate=waveRecords.some(x=>x.name===r.name);
+  if(!duplicate)waveRecords.push(r);
+  refreshWaveSelect();if(typeof refreshLiveIntensityGroups==='function')refreshLiveIntensityGroups();const loadedIndex=waveRecords.findIndex(x=>x.name===r.name);
+  byId('waveSelect').value=String(loadedIndex);
+  byId('waveStatus').textContent=`已載入 ${r.station} ${r.component}；目前記憶體保留 ${waveRecords.length} 筆波形。`;
+  drawWave();if(typeof drawLive==='function'){liveStop();liveElapsed=0;drawLive();}
+ }catch(err){console.error(err);byId('waveStatus').textContent='載入失敗：請確認檔案為標準 NIED ASCII 格式。'}
+}
+byId('loadZipWave').addEventListener('click',()=>loadZipWaveEntry(Number(byId('zipEntrySelect').value)));
+byId('zipEntrySelect').addEventListener('change',()=>loadZipWaveEntry(Number(byId('zipEntrySelect').value)));
+
+byId('waveSelect').addEventListener('change',drawWave);byId('drawWave').onclick=drawWave;byId('waveWindow').addEventListener('change',drawWave);byId('clearWaves').onclick=()=>{waveRecords.length=0;zipWaveArchive=null;zipWaveEntries=[];waveCatalog=[];byId('waveZip').value='';byId('waveFiles').value='';byId('zipEntryBox').style.display='none';refreshWaveSelect();byId('waveStatus').textContent='波形已清除。';drawWave()};
+
+function waveAxisKey(r){
+ const token=(r.name.split('/').pop().toUpperCase().match(/\.(NS1|EW1|UD1|NS2|EW2|UD2|NS|EW|UD)$/)||[])[1]||'';
+ if(token.startsWith('NS'))return 'NS';if(token.startsWith('EW'))return 'EW';if(token.startsWith('UD'))return 'UD';
+ const d=(r.direction||'').toUpperCase();if(d.includes('N-S')||d.includes('NORTH'))return 'NS';if(d.includes('E-W')||d.includes('EAST'))return 'EW';if(d.includes('UP')||d.includes('VERT'))return 'UD';return 'UNKNOWN';
+}
+function refreshWaveCompareSelect(){
+ const sel=byId('waveCompareSelect'),old=[...sel.selectedOptions].map(o=>o.value);
+ sel.innerHTML=waveRecords.map((r,i)=>`<option value="${i}">${r.station}｜${r.component}｜${r.recordTime||'時間未提供'}｜${r.name.split('/').pop()}</option>`).join('');
+ for(const o of sel.options)if(old.includes(o.value))o.selected=true;
+}
+function drawWaveComparison(){
+ const sel=byId('waveCompareSelect'),ids=[...sel.selectedOptions].map(o=>Number(o.value)),chosen=ids.map(i=>waveRecords[i]).filter(Boolean),c=byId('waveCompareCanvas'),ctx=c.getContext('2d'),w=c.clientWidth||800,h=340,ratio=devicePixelRatio||1;
+ c.width=w*ratio;c.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);ctx.fillStyle='#b8bdc8';ctx.strokeStyle='#353b46';ctx.font='11px sans-serif';
+ if(chosen.length<2){byId('waveCompareStatus').textContent='請至少選取兩筆波形。';return}
+ const stations=new Set(chosen.map(r=>r.station)),axes=new Set(chosen.map(waveAxisKey));
+ if(stations.size!==1){byId('waveCompareStatus').textContent='比較限制：請選取同一測站的波形。';return}
+ if(axes.size!==1||axes.has('UNKNOWN')){byId('waveCompareStatus').textContent='比較限制：請選取相同方向（NS、EW 或 UD）的波形。';return}
+ if(chosen.some(r=>!r.values.length||!(r.frequency>0))){byId('waveCompareStatus').textContent='部分波形缺少有效取樣頻率或校正後資料，無法比較。';return}
+ const limit=Math.max(1,Number(byId('waveWindow').value)||200),series=chosen.map(r=>({r,arr:r.values.slice(0,Math.min(r.values.length,Math.floor(limit*r.frequency))),pga:wavePGA(r)})).filter(x=>x.arr.length);
+ const max=Math.max(1,...series.flatMap(x=>x.arr.map(Math.abs))),L=58,R=18,T=24,B=42,pw=w-L-R,ph=h-T-B;
+ for(let i=0;i<=4;i++){const y=T+ph*i/4;ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+pw,y);ctx.stroke();ctx.fillText((max*(1-2*i/4)).toFixed(1),4,y+4)}
+ for(let i=0;i<=5;i++){const x=L+pw*i/5;ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,T+ph);ctx.stroke();ctx.fillText((limit*i/5).toFixed(0)+' s',x-9,h-12)}
+ const colors=['#75baff','#d58bff','#ffbd66','#70d6a5','#ff8585','#b9c4d6'];
+ series.forEach((x,j)=>{const color=colors[j%colors.length],a=x.arr;ctx.strokeStyle=color;ctx.lineWidth=1.35;ctx.beginPath();for(let i=0;i<a.length;i++){const t=i/x.r.frequency,px=L+pw*t/limit,py=T+ph*(.5-.48*a[i]/max);if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py)}ctx.stroke()});
+ byId('waveCompareStatus').textContent=`${chosen[0].station}｜${axes.values().next().value} 方向｜已比較 ${series.length} 筆波形；共用振幅尺度 ±${max.toFixed(2)} gal。`;
+ byId('waveCompareMeta').innerHTML=series.map((x,j)=>`<span style="color:${colors[j%colors.length]}">●</span> ${x.r.component}｜PGA ${x.pga.toFixed(2)} gal｜${x.r.recordTime||'記錄時間未提供'}｜${x.r.frequency} Hz`).join('<br>')+'<br>橫軸為各筆記錄的相對經過時間；未依絕對起始時間平移。';
+}
+byId('compareWaves').addEventListener('click',drawWaveComparison);
+byId('clearWaveCompare').addEventListener('click',()=>{byId('waveCompareSelect').selectedIndex=-1;byId('waveCompareCanvas').getContext('2d').clearRect(0,0,byId('waveCompareCanvas').width,byId('waveCompareCanvas').height);byId('waveCompareStatus').textContent='已清除比較。';byId('waveCompareMeta').textContent='時間軸以各筆記錄的起始時刻為 0 秒；若記錄時間不同，不代表已完成絕對時間同步。'});
+
+function csvRows(text){const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());if(!lines.length)return[];const split=line=>{let out=[],v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'&&line[i+1]==='"'&&q){v+='"';i++}else if(c==='"')q=!q;else if(c===','&&!q){out.push(v.trim());v=''}else v+=c}out.push(v.trim());return out};const h=split(lines[0]).map(x=>x.toLowerCase());return lines.slice(1).map(l=>{const a=split(l),o={};h.forEach((k,i)=>o[k]=a[i]??'');return o})}
+function field(o,keys){for(const k of keys){const v=o[k];if(v!==undefined&&v!=='')return v}return null}
+byId('eventFile').addEventListener('change',async e=>{eventLayer.clearLayers();const f=e.target.files[0];if(!f)return;try{const rows=csvRows(await f.text());let count=0;rows.forEach(o=>{const lat=Number(field(o,['lat','latitude'])),lon=Number(field(o,['lon','longitude','lng'])),mag=Number(field(o,['mag','magnitude'])),dep=field(o,['depth','depth_km']);if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<20||lat>50||lon<120||lon>155)return;const rad=Math.max(3,Math.min(13,3+(Number.isFinite(mag)?mag:4)*1.1));L.circleMarker([lat,lon],{radius:rad,color:'#151515',weight:1,fillColor:'#ffd166',fillOpacity:.8}).bindPopup(`<b>${field(o,['place','name'])||'地震事件'}</b><br>時間：${field(o,['time','datetime','date'])||'—'}<br>規模：${Number.isFinite(mag)?mag:'—'}<br>深度：${dep??'—'} km<br>位置：${lat.toFixed(3)}, ${lon.toFixed(3)}`).addTo(eventLayer);count++});byId('eventStatus').textContent=`成功匯入 ${count} 筆事件（CSV ${rows.length} 列）。`;byId('eventMetrics').innerHTML=`<div class="metric"><b>${count.toLocaleString()}</b><span>有效事件數</span></div>`}catch(err){byId('eventStatus').textContent='CSV 解析失敗：請確認欄位含 lat、lon。'}});
+byId('showEvents').onchange=e=>{if(e.target.checked)eventLayer.addTo(map);else map.removeLayer(eventLayer)};byId('clearEvents').onclick=()=>{eventLayer.clearLayers();byId('eventStatus').textContent='事件圖層已清除。';byId('eventMetrics').innerHTML='';byId('eventFile').value=''};
+function csvToGeo(rows){const feats=[];rows.forEach(o=>{const lat=Number(field(o,['lat','latitude'])),lon=Number(field(o,['lon','longitude','lng']));if(Number.isFinite(lat)&&Number.isFinite(lon))feats.push({type:'Feature',properties:o,geometry:{type:'Point',coordinates:[lon,lat]}})});return {type:'FeatureCollection',features:feats}}
+byId('gisFile').addEventListener('change',async e=>{gisLayer.clearLayers();const f=e.target.files[0];if(!f)return;try{let obj;if(/\.csv$/i.test(f.name))obj=csvToGeo(csvRows(await f.text()));else obj=JSON.parse(await f.text());const layer=L.geoJSON(obj,{style:feature=>({color:'#ffb454',weight:2,opacity:.9,fillColor:'#ffb454',fillOpacity:.22}),pointToLayer:(feature,latlng)=>L.circleMarker(latlng,{radius:5,color:'#fff',weight:1,fillColor:'#ffb454',fillOpacity:.85}),onEachFeature:(feature,layer)=>{const p=feature.properties||{};const lines=Object.entries(p).slice(0,12).map(([k,v])=>`${k}: ${v}`).join('<br>');if(lines)layer.bindPopup(lines)}}).addTo(gisLayer);const b=layer.getBounds?.();if(b?.isValid())map.fitBounds(b.pad(.1));byId('gisStatus').textContent=`GIS 圖層已匯入：${f.name}；${obj.features?.length??'—'} 個 GeoJSON feature。`}catch(err){byId('gisStatus').textContent='匯入失敗：請確認 GeoJSON 格式或 CSV 座標欄位。'}});
+byId('showGIS').onchange=e=>{if(e.target.checked)gisLayer.addTo(map);else map.removeLayer(gisLayer)};byId('clearGIS').onclick=()=>{gisLayer.clearLayers();byId('gisStatus').textContent='GIS 圖層已清除。';byId('gisFile').value=''};
+
+let liveFrame=null,liveLastTs=null,liveElapsed=0;
+function liveRecord(){const i=Number(byId('waveSelect').value);return waveRecords[i]||null}
+function liveStop(){if(liveFrame!==null)cancelAnimationFrame(liveFrame);liveFrame=null;liveLastTs=null}
+function liveStats(r,t){
+ const fs=Number(r.frequency);if(!fs||!r.values.length)return null;
+ const end=Math.min(r.values.length,Math.max(1,Math.floor(t*fs)+1)),win=Math.max(1,Math.floor(fs));
+ let recent=0,peak=0;
+ for(let i=Math.max(0,end-win);i<end;i++)recent=Math.max(recent,Math.abs(r.values[i]));
+ for(let i=0;i<end;i++)peak=Math.max(peak,Math.abs(r.values[i]));
+ return {recent,peak,end,duration:r.values.length/fs};
+}
+function drawLive(){
+ const r=liveRecord(),c=byId('liveCanvas'),ctx=c.getContext('2d'),w=c.clientWidth||800,h=220,ratio=devicePixelRatio||1;
+ c.width=w*ratio;c.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
+ if(!r||!r.values.length||!r.frequency||!r.scale){ctx.fillStyle='#b8bdc8';ctx.font='13px sans-serif';ctx.fillText('請載入已校正的 NIED 波形，並在上方選取該筆波形。',16,28);drawLiveIntensity(0);return}
+ const total=r.values.length/r.frequency,t=Math.min(liveElapsed,total);byId('liveTime').max=String(total);byId('liveTime').value=String(t);
+ const st=liveStats(r,t),max=Math.max(1,...r.values.map(Math.abs)),L=48,R=10,T=12,B=28,pw=w-L-R,ph=h-T-B;
+ ctx.strokeStyle='#343b46';ctx.fillStyle='#aeb6c4';ctx.font='10px sans-serif';
+ for(let k=0;k<=4;k++){const y=T+ph*k/4;ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(w-R,y);ctx.stroke()}
+ ctx.strokeStyle='#75baff';ctx.lineWidth=1;ctx.beginPath();const upto=Math.max(1,st.end),stride=Math.max(1,Math.ceil(upto/5000));
+ for(let i=0;i<upto;i+=stride){const x=L+pw*(i/r.frequency)/total,y=T+ph*(.5-.46*r.values[i]/max);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();
+ const px=L+pw*t/total;ctx.strokeStyle='#ffb454';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px,T);ctx.lineTo(px,T+ph);ctx.stroke();
+ ctx.fillText('0 s',L,h-8);ctx.fillText(total.toFixed(1)+' s',w-R-42,h-8);
+ byId('liveClock').textContent=t.toFixed(2)+' s';byId('livePga').textContent=st.recent.toFixed(2)+' gal';byId('livePeak').textContent=st.peak.toFixed(2)+' gal';
+ const pct=Math.max(0,Math.min(100,st.peak/max*100));byId('liveBar').style.width=pct+'%';
+ byId('liveLevel').textContent=st.peak===0?'尚無明顯振幅':pct<10?'微弱振幅':pct<35?'振幅增加':pct<70?'強烈振幅':'接近本筆波形峰值';
+ byId('liveMeta').textContent=`${r.station}｜${r.component}｜取樣 ${r.frequency} Hz｜目前時間窗：${Math.max(0,t-1).toFixed(2)}–${t.toFixed(2)} s｜顯示真實波形振幅。`;
+ drawLiveIntensity(t);
+}
+let liveIntensityGroup=null,liveIntensityPeak=null,liveIntensityLastSecond=-1,liveIntensityGroupMap=new Map();
+function waveformToken(r){const m=(String(r.name||'').split('/').pop().toUpperCase().match(/\.(NS1|EW1|UD1|NS2|EW2|UD2|NS|EW|UD)$/)||[]);return m[1]||''}
+function tokenAxis(t){return t.replace(/[12]$/,'')}
+function tokenLocation(t){return /[12]$/.test(t)?t.slice(-1):'K-NET'}
+function tokenNetwork(t){return /[12]$/.test(t)?'KiK-net':'K-NET'}
+function refreshLiveIntensityGroups(){
+ const sel=byId('liveIntensityGroupSelect');if(!sel)return;
+ const groups=new Map();
+ const add=(key,token,desc)=>{if(!token)return;let g=groups.get(key);if(!g){g={key,desc,axes:{}};groups.set(key,g)}g.axes[tokenAxis(token)]=desc};
+ if(waveCatalog.length){for(const r of waveCatalog){if(!r||r.error)continue;const t=(r.component||'').toUpperCase();if(!/^(NS|EW|UD)(1|2)?$/.test(t))continue;const loc=tokenLocation(t),key=`${r.station}|${loc}`;add(key,t,{index:r.index,station:r.station,token:t,network:r.network,location:loc})}}
+ else {for(let i=0;i<waveRecords.length;i++){const r=waveRecords[i],t=waveformToken(r);if(!t)continue;const loc=tokenLocation(t),key=`${r.station}|${loc}`;add(key,t,{recordIndex:i,station:r.station,token:t,network:tokenNetwork(t),location:loc})}}
+ liveIntensityGroupMap=new Map();
+ for(const [key,g] of groups){if(!g.axes.NS||!g.axes.EW||!g.axes.UD)continue;liveIntensityGroupMap.set(key,g)}
+ const previous=sel.value;sel.innerHTML=[...liveIntensityGroupMap.values()].sort((a,b)=>a.desc.station.localeCompare(b.desc.station)).map(g=>`<option value="${g.key}">${g.desc.station}｜${g.desc.network}｜${g.desc.location==='1'?'井下':g.desc.location==='2'?'地表':'三分量'}</option>`).join('')||'<option value="">找不到完整 NS／EW／UD 三分量組</option>';
+ if(liveIntensityGroupMap.has(previous))sel.value=previous;
+}
+function parseRecordMillis(r){const m=String(r.recordTime||'').match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\s+(\d{1,2}):(\d{1,2}):(\d{1,2}(?:\.\d+)?)/);if(!m)return null;return Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],0)+Number(m[6])*1000}
+function nextPow2(n){let p=1;while(p<n)p<<=1;return p}
+function fftComplex(re,im,inverse=false){
+ const n=re.length;
+ for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+ for(let len=2;len<=n;len<<=1){const ang=(inverse?2:-2)*Math.PI/len,wlenR=Math.cos(ang),wlenI=Math.sin(ang);for(let i=0;i<n;i+=len){let wr=1,wi=0;for(let j=0;j<len/2;j++){const uR=re[i+j],uI=im[i+j],vR=re[i+j+len/2]*wr-im[i+j+len/2]*wi,vI=re[i+j+len/2]*wi+im[i+j+len/2]*wr;re[i+j]=uR+vR;im[i+j]=uI+vI;re[i+j+len/2]=uR-vR;im[i+j+len/2]=uI-vI;const nr=wr*wlenR-wi*wlenI;wi=wr*wlenI+wi*wlenR;wr=nr}}}
+ if(inverse)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n}
+}
+function jmaFilterComponent(values,fs){
+ const n=nextPow2(values.length),re=new Float64Array(n),im=new Float64Array(n);re.set(values);fftComplex(re,im,false);
+ for(let k=0;k<n;k++){const bin=Math.min(k,n-k),f=bin*fs/n;if(f<=0){re[k]=0;im[k]=0;continue}const y=f/10,y2=y*y;const high=1/Math.sqrt(1+.694*y2+.241*y2**2+.0557*y2**3+.009664*y2**4+.00134*y2**5+.000155*y2**6);const low=Math.sqrt(Math.max(0,1-Math.exp(-Math.pow(f/.5,3))));const period=1/Math.sqrt(f);const gain=low*high*period;re[k]*=gain;im[k]*=gain}
+ fftComplex(re,im,true);return re.subarray(0,values.length);
+}
+function jmaIntensityFromThree(a,b,c,fs){
+ const fa=jmaFilterComponent(a,fs),fb=jmaFilterComponent(b,fs),fc=jmaFilterComponent(c,fs),mag=new Float64Array(a.length);
+ for(let i=0;i<mag.length;i++)mag[i]=Math.hypot(fa[i],fb[i],fc[i]);
+ const need=Math.max(1,Math.ceil(.3*fs));if(mag.length<need)return null;
+ const sorted=Array.from(mag).sort((x,y)=>y-x),threshold=sorted[need-1];if(!(threshold>0))return null;
+ const raw=2*Math.log10(threshold)+.94;return {raw,rounded:Math.floor((Math.round(raw*1000)/10))/100,threshold};
+}
+function intensityClass(v){if(v==null)return '—';if(v<.5)return '0';if(v<1.5)return '1';if(v<2.5)return '2';if(v<3.5)return '3';if(v<4.5)return '4';if(v<5)return '5弱';if(v<5.5)return '5強';if(v<6)return '6弱';if(v<6.5)return '6強';return '7'}
+function drawLiveIntensity(t){
+ const now=byId('liveIntensityNow');if(!now)return;
+ const second=Math.floor(t);if(second===liveIntensityLastSecond)return;liveIntensityLastSecond=second;
+ if(!liveIntensityGroup){now.textContent='—';byId('liveIntensityClass').textContent='未載入三分量';byId('liveIntensityPeak').textContent='—';byId('liveIntensityStation').textContent='尚未選取';byId('liveIntensityMeta').textContent='請先從測站三分量組選擇同一測站的 NS／EW／UD，再按「載入三分量」。';return}
+ const rs=[liveIntensityGroup.axes.NS,liveIntensityGroup.axes.EW,liveIntensityGroup.axes.UD],fs=Number(rs[0].frequency);
+ if(!fs||rs.some(r=>!r||!r.values.length||Number(r.frequency)!==fs)){now.textContent='—';byId('liveIntensityClass').textContent='資料不完整';byId('liveIntensityMeta').textContent='三分量必須都有校正後波形，且取樣頻率相同。';return}
+ const starts=rs.map(parseRecordMillis);if(starts.some(x=>x===null)){now.textContent='—';byId('liveIntensityClass').textContent='缺少時間標記';byId('liveIntensityMeta').textContent='至少一個分量缺少可辨識的 Record Time，無法可靠對齊三分量。';return}
+ const origin=Math.min(...starts),offsets=starts.map(x=>Math.round((x-origin)/1000*fs)),n=Math.min(Math.floor(t*fs)+1,Math.max(...offsets.map((o,i)=>o+rs[i].values.length)));
+ if(n<Math.ceil(.3*fs)){now.textContent='—';byId('liveIntensityClass').textContent='等待足夠波形';byId('liveIntensityStation').textContent=liveIntensityGroup.station;byId('liveIntensityMeta').textContent='波形片段尚不足 0.3 秒，尚不能計算計測震度。';return}
+ const arrays=rs.map((r,j)=>{const out=new Float64Array(n),start=offsets[j],from=Math.max(0,start),to=Math.min(n,start+r.values.length);for(let k=from;k<to;k++)out[k]=r.values[k-start];return out});
+ const result=jmaIntensityFromThree(arrays[0],arrays[1],arrays[2],fs);if(!result){now.textContent='—';byId('liveIntensityClass').textContent='波形不足';return}
+ const val=result.rounded;if(liveIntensityPeak===null||val>liveIntensityPeak)liveIntensityPeak=val;
+ now.textContent=val.toFixed(2);byId('liveIntensityClass').textContent=`震度 ${intensityClass(val)}`;byId('liveIntensityPeak').textContent=liveIntensityPeak.toFixed(2);byId('liveIntensityStation').textContent=liveIntensityGroup.station;
+ byId('liveIntensityMeta').textContent=`${liveIntensityGroup.station}｜${liveIntensityGroup.network} ${liveIntensityGroup.location==='1'?'井下':liveIntensityGroup.location==='2'?'地表':'K-NET'}｜截至 ${t.toFixed(1)} s｜三分量已依 Record Time 對齊｜0.3 秒門檻振幅 ${result.threshold.toFixed(3)} gal。此為截至當下片段的 JMA 公式計算值；完整事件結束後的值才可與官方最終計測震度比較。`;
+}
+byId('loadLiveIntensityGroup').addEventListener('click',async()=>{
+ const g=liveIntensityGroupMap.get(byId('liveIntensityGroupSelect').value);if(!g)return;
+ const items=[g.axes.NS,g.axes.EW,g.axes.UD];
+ try{for(const item of items){if(item.index!==undefined){const entry=zipWaveEntries[item.index];if(entry&&!waveRecords.some(r=>r.name===entry.name))await loadZipWaveEntry(item.index)} }
+  const found={};for(const axis of ['NS','EW','UD']){const item=g.axes[axis];if(item.recordIndex!==undefined)found[axis]=waveRecords[item.recordIndex];else{const name=zipWaveEntries[item.index]?.name;found[axis]=waveRecords.find(r=>r.name===name)}}
+  if(Object.values(found).some(x=>!x)){byId('liveIntensityMeta').textContent='三分量未能全部載入，請確認 ZIP 與波形標頭。';return}
+  liveIntensityGroup={station:g.desc.station,network:g.desc.network,location:g.desc.location,axes:found};liveIntensityPeak=null;liveIntensityLastSecond=-1;liveStop();liveElapsed=0;
+  const primary=found.NS;byId('waveSelect').value=String(waveRecords.indexOf(primary));drawWave();drawLive();
+ }catch(err){console.error(err);byId('liveIntensityMeta').textContent='載入三分量失敗，請重新匯入 ZIP 後再試。'}
+});
+
+function liveTick(ts){
+ if(liveLastTs===null)liveLastTs=ts;const dt=Math.min(.1,(ts-liveLastTs)/1000);liveLastTs=ts;
+ const r=liveRecord();if(!r||!r.frequency){liveStop();return}
+ liveElapsed=Math.min(r.values.length/r.frequency,liveElapsed+dt*Number(byId('liveSpeed').value));drawLive();
+ if(liveElapsed>=r.values.length/r.frequency){liveStop();return}liveFrame=requestAnimationFrame(liveTick);
+}
+byId('livePlay').addEventListener('click',()=>{const r=liveRecord();if(!r||!r.values.length||!r.frequency){byId('liveMeta').textContent='請先載入並選取有效的 NIED 波形。';return}if(liveFrame!==null)return;if(liveElapsed>=r.values.length/r.frequency)liveElapsed=0;liveLastTs=null;liveFrame=requestAnimationFrame(liveTick)});
+byId('livePause').addEventListener('click',liveStop);
+byId('liveReset').addEventListener('click',()=>{liveStop();liveElapsed=0;drawLive()});
+byId('liveTime').addEventListener('input',e=>{liveStop();liveElapsed=Number(e.target.value);drawLive()});
+byId('waveSelect').addEventListener('change',()=>{liveStop();liveElapsed=0;drawLive()});
+byId('clearWaves').addEventListener('click',()=>{liveStop();liveElapsed=0;drawLive()});
+
+window.addEventListener('resize',()=>{if(waveRecords.length)drawWave()});refreshLiveIntensityGroups();drawWave();
+</script>
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ const dynamicLayer=L.layerGroup().addTo(map);
+ let stationCurves=[],stationMarkers=[],timelineMax=0,playFrame=null,lastFrame=0,playTime=0,playing=false,cancelBuild=false;
+ window.__311GetStationCurves=()=>stationCurves.map(item=>({station:item.station,network:item.network,lat:item.lat,lon:item.lon,startSec:item.curve[0]?.t??null,endSec:item.curve[item.curve.length-1]?.t??null,finalEstimate:item.curve[item.curve.length-1]?.v??null,points:item.curve.length}));
+ const originFallback=Date.UTC(2011,2,11,14,46,0);
+ function timeMs(s){const m=String(s||'').match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\s+(\d{1,2}):(\d{1,2}):(\d{1,2}(?:\.\d+)?)/);if(!m)return null;return Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],0)+Number(m[6])*1000}
+ function minHeapInsertTop(heap,v,k){
+  if(heap.length<k){let i=heap.length;heap.push(v);while(i>0){const p=(i-1)>>1;if(heap[p]<=heap[i])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p;}return;}
+  if(v<=heap[0])return;heap[0]=v;let i=0;while(true){let l=i*2+1,r=l+1,m=i;if(l<heap.length&&heap[l]<heap[m])m=l;if(r<heap.length&&heap[r]<heap[m])m=r;if(m===i)break;[heap[i],heap[m]]=[heap[m],heap[i]];i=m;}
+ }
+ function groupCatalog(){
+  const groups=new Map();
+  for(const c of waveCatalog){if(!c||c.error||!c.station||!c.component)continue;
+   const token=String(c.component).toUpperCase();
+   if(c.network==='KiK-net'&&!/^(NS|EW|UD)2$/.test(token))continue;
+   if(c.network==='K-NET'&&!/^(NS|EW|UD)$/.test(token))continue;
+   const axis=token.replace(/[12]$/,'');const key=`${c.network}|${c.station}`;
+   if(!groups.has(key))groups.set(key,{key,station:c.station,network:c.network,lat:c.lat,lon:c.lon,originTime:c.originTime,axes:{}});
+   const g=groups.get(key);if(g.lat==null&&c.lat!=null)g.lat=c.lat;if(g.lon==null&&c.lon!=null)g.lon=c.lon;if(!g.originTime&&c.originTime)g.originTime=c.originTime;
+   if(g.axes[axis]===undefined)g.axes[axis]=c.index;
+  }
+  return [...groups.values()].filter(g=>g.axes.NS!==undefined&&g.axes.EW!==undefined&&g.axes.UD!==undefined&&Number.isFinite(g.lat)&&Number.isFinite(g.lon));
+ }
+ async function parseEntry(index){const entry=zipWaveEntries[index];if(!entry)throw Error('ZIP entry missing');const txt=await entry.async('string');return parseWaveText(txt,entry.name)}
+ function makeCurve(rs,g,origin){
+  const fs=Number(rs[0].frequency);if(!fs||rs.some(r=>!r.values.length||!Number.isFinite(r.scale)||Number(r.frequency)!==fs))return null;
+  const starts=rs.map(r=>timeMs(r.recordTime));if(starts.some(v=>v===null))return null;
+  const start=Math.max(...starts),end=Math.min(...rs.map((r,i)=>starts[i]+r.values.length/fs*1000));
+  const n=Math.floor((end-start)/1000*fs);if(n<Math.ceil(.3*fs))return null;
+  const aligned=rs.map((r,i)=>{const off=Math.round((start-starts[i])/1000*fs);return r.values.slice(off,off+n)});
+  if(aligned.some(a=>a.length<n))return null;
+  const f=aligned.map(a=>jmaFilterComponent(a,fs));
+  const k=Math.max(1,Math.ceil(.3*fs)),heap=[],curve=[];
+  const offset=(start-origin)/1000;
+  for(let i=0;i<n;i++){
+   const v=Math.hypot(f[0][i],f[1][i],f[2][i]);minHeapInsertTop(heap,v,k);
+   if((i+1)%fs===0||i===n-1){
+    if(heap.length===k&&heap[0]>0){const raw=2*Math.log10(heap[0])+.94;curve.push({t:offset+i/fs,v:Math.round(raw*100)/100});}
+   }
+  }
+  return curve.length?curve:null;
+ }
+ function paint(t){
+  let reached=0,max=-Infinity,maxCode='—';
+  for(let i=0;i<stationCurves.length;i++){
+   const item=stationCurves[i];let lo=0,hi=item.curve.length-1,best=-1;
+   while(lo<=hi){const mid=(lo+hi)>>1;if(item.curve[mid].t<=t){best=mid;lo=mid+1;}else hi=mid-1;}
+   const m=stationMarkers[i];if(best<0){m.setStyle({fillColor:'#7b8492',radius:3,fillOpacity:.32,opacity:.45});m.setTooltipContent(`${item.station}｜${item.network}<br>等待三分量波形到達／尚不足 0.3 秒`);continue;}
+   const v=item.curve[best].v;reached++;if(v>max){max=v;maxCode=item.station;}
+   m.setStyle({fillColor:intensityColor(Math.max(0,Math.min(7,v))),radius:4+Math.min(5,Math.max(0,v)*.65),fillOpacity:.95,opacity:1,weight:1});
+   m.setTooltipContent(`${item.station}｜${item.network}<br>截至 ${t.toFixed(0)} 秒計測震度：${v.toFixed(2)}（${intensityClass(v)}）<br>資料：實測 NS／EW／UD 三分量`);
+  }
+  $('allStationTime').value=String(Math.round(t));$('allStationClock').textContent=`${t.toFixed(0)} 秒`;
+  $('allStationReached').textContent=reached.toLocaleString();$('allStationMax').textContent=Number.isFinite(max)?max.toFixed(2):'—';$('allStationMaxCode').textContent=maxCode;
+ }
+ function stop(){playing=false;if(playFrame!==null)cancelAnimationFrame(playFrame);playFrame=null;lastFrame=0;$('allStationPlay').textContent='▶ 播放';}
+ function tick(ts){if(!playing)return;if(!lastFrame)lastFrame=ts;const dt=Math.min(.1,(ts-lastFrame)/1000);lastFrame=ts;playTime=Math.min(timelineMax,playTime+dt*Number($('allStationSpeed').value));paint(playTime);if(playTime>=timelineMax){stop();return;}playFrame=requestAnimationFrame(tick)}
+ $('cancelAllStationIntensity').addEventListener('click',()=>{cancelBuild=true;$('allStationProgress').textContent='正在停止；完成目前測站後即停止……';});
+ $('buildAllStationIntensity').addEventListener('click',async()=>{
+  if(!zipWaveArchive||!waveCatalog.length){$('allStationProgress').textContent='請先匯入完整 NIED ASCII ZIP。';return;}
+  stop();cancelBuild=false;$('buildAllStationIntensity').disabled=true;$('cancelAllStationIntensity').disabled=false;
+  dynamicLayer.clearLayers();stationCurves=[];stationMarkers=[];timelineMax=0;
+  const groups=groupCatalog();$('allStationProgress').textContent=`找到 ${groups.length.toLocaleString()} 組完整三分量測站，開始逐站解壓與計算……`;
+  let completed=0,skipped=0,cancelled=false;const origins=waveCatalog.map(c=>timeMs(c?.originTime)).filter(Number.isFinite);const origin=origins.length?Math.min(...origins):originFallback;
+  try{
+   for(const g of groups){
+    if(cancelBuild){cancelled=true;break;}
+    try{
+     const rs=await Promise.all([parseEntry(g.axes.NS),parseEntry(g.axes.EW),parseEntry(g.axes.UD)]);
+     const curve=makeCurve(rs,g,origin);
+     if(curve){stationCurves.push({station:g.station,network:g.network,lat:g.lat,lon:g.lon,curve});timelineMax=Math.max(timelineMax,curve[curve.length-1].t);}
+     else skipped++;
+    }catch(e){skipped++;}
+    completed++;
+    if(completed%5===0||completed===groups.length){$('allStationProgress').textContent=`三分量計算中：${completed.toLocaleString()} / ${groups.length.toLocaleString()}；成功 ${stationCurves.length.toLocaleString()}；略過 ${skipped.toLocaleString()}`;await new Promise(resolve=>setTimeout(resolve,0));}
+   }
+   stationCurves.forEach(item=>{const m=L.circleMarker([item.lat,item.lon],{radius:3,weight:1,color:'#f0f2f5',fillColor:'#7b8492',fillOpacity:.32,opacity:.45});m.bindTooltip(`${item.station}｜${item.network}`);m.addTo(dynamicLayer);stationMarkers.push(m);});
+   const knet=stationCurves.filter(x=>x.network==='K-NET').length,kik=stationCurves.filter(x=>x.network==='KiK-net').length;
+   $('allStationReady').textContent=stationCurves.length.toLocaleString();
+   $('allStationNetworkStats').textContent=`K-NET：${knet.toLocaleString()} 站｜KiK-net 地表：${kik.toLocaleString()} 站`;
+   $('allStationTime').max=String(Math.max(1,Math.ceil(timelineMax)));$('allStationTime').disabled=!stationCurves.length;$('allStationPlay').disabled=!stationCurves.length;$('allStationReset').disabled=!stationCurves.length;
+   $('allStationProgress').textContent=cancelled?`已停止：完成 ${completed.toLocaleString()} / ${groups.length.toLocaleString()} 組；可播放已完成的 ${stationCurves.length.toLocaleString()} 站；略過 ${skipped.toLocaleString()} 組。`:`計算完成：${stationCurves.length.toLocaleString()} 組測站；略過 ${skipped.toLocaleString()} 組（缺分量、時間或校正資料）。時間基準：NIED Origin Time。`;
+   playTime=0;paint(0);
+   if(!$('showAllStationIntensity').checked)map.removeLayer(dynamicLayer);
+  }catch(err){
+   console.error(err);$('allStationProgress').textContent=`計算中斷：${err?.message||err}`;
+  }finally{
+   $('buildAllStationIntensity').disabled=false;$('cancelAllStationIntensity').disabled=true;cancelBuild=false;
+  }
+ });
+ $('showAllStationIntensity').addEventListener('change',e=>{if(e.target.checked)dynamicLayer.addTo(map);else map.removeLayer(dynamicLayer)});
+ $('allStationPlay').addEventListener('click',()=>{if(!stationCurves.length)return;if(playing){stop();return;}if(playTime>=timelineMax)playTime=0;playing=true;$('allStationPlay').textContent='Ⅱ 暫停';playFrame=requestAnimationFrame(tick)});
+ $('allStationReset').addEventListener('click',()=>{stop();playTime=0;paint(0)});
+ $('allStationTime').addEventListener('input',e=>{stop();playTime=Number(e.target.value);paint(playTime)});
+})();
+</script>
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ let auditRows=[],auditSummary=null;
+ const esc=v=>String(v??'').replace(/[\r\n,]/g,' ');
+ function csvDownload(filename,rows){
+  if(!rows.length)return;
+  const keys=Object.keys(rows[0]);
+  const body=[keys.join(','),...rows.map(r=>keys.map(k=>'"'+esc(r[k]).replace(/"/g,'""')+'"').join(','))].join('\r\n');
+  const blob=new Blob(['\uFEFF',body],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ function same(a,b){
+  if(a==null||a===''||b==null||b==='')return a===b;
+  const na=Number(a),nb=Number(b);
+  if(Number.isFinite(na)&&Number.isFinite(nb))return Math.abs(na-nb)<=1e-7*Math.max(1,Math.abs(na),Math.abs(nb));
+  return String(a).trim()===String(b).trim();
+ }
+ function audit(){
+  if(!Array.isArray(waveCatalog)||!waveCatalog.length){$('niedAuditStatus').textContent='請先匯入 NIED ZIP 並完成標頭索引。';return;}
+  const groups=new Map(),fileErrors=waveCatalog.filter(x=>!x||x.error).length;
+  for(const r of waveCatalog){
+   if(!r||r.error)continue;
+   const key=`${r.network}|${r.station}`;
+   if(!groups.has(key))groups.set(key,{network:r.network,station:r.station,parts:{},records:[]});
+   const g=groups.get(key);g.records.push(r);
+   const token=String(r.component||'').toUpperCase();
+   if(g.parts[token])g.duplicate=(g.duplicate||[]).concat(token);else g.parts[token]=r;
+  }
+  const rows=[];let knet=0,kikSurface=0,kikBore=0,completeSurface=0,metaMismatch=0,missingScale=0,missingCoords=0,invalidFreq=0;
+  const freqCounts=new Map(),durationCounts=new Map();
+  for(const g of groups.values()){
+   const expected=g.network==='K-NET'?['NS','EW','UD']:['NS2','EW2','UD2'];
+   const boreExpected=['NS1','EW1','UD1'];
+   const missing=expected.filter(t=>!g.parts[t]);
+   const boreMissing=g.network==='KiK-net'?boreExpected.filter(t=>!g.parts[t]):[];
+   const core=expected.map(t=>g.parts[t]).filter(Boolean);
+   const compareFields=['frequency','duration','recordTime','scale','lat','lon','originTime'];
+   const mismatchFields=[];
+   for(const field of compareFields){const vals=core.map(x=>x[field]);if(vals.length>1&&vals.some(v=>!same(v,vals[0])))mismatchFields.push(field);}
+   if(mismatchFields.length)metaMismatch++;
+   if(core.some(x=>!x.scale||!/\(gal\)\s*\/\s*[+-]?[\d.]+/i.test(x.scale)))missingScale++;
+   if(core.some(x=>!Number.isFinite(x.lat)||!Number.isFinite(x.lon)))missingCoords++;
+   if(core.some(x=>!Number.isFinite(x.frequency)||x.frequency<=0))invalidFreq++;
+   core.forEach(x=>{freqCounts.set(x.frequency,(freqCounts.get(x.frequency)||0)+1);durationCounts.set(x.duration,(durationCounts.get(x.duration)||0)+1)});
+   const complete=missing.length===0;
+   if(g.network==='K-NET'&&complete)knet++;
+   if(g.network==='KiK-net'&&complete)kikSurface++;
+   if(g.network==='KiK-net'&&boreMissing.length===0)kikBore++;
+   if(complete)completeSurface++;
+   const ref=core[0]||g.records[0];
+   rows.push({network:g.network,station:g.station,latitude:ref.lat,longitude:ref.lon,frequency_Hz:ref.frequency,duration_s:ref.duration,record_time:ref.recordTime,origin_time:ref.originTime,surface_components:expected.filter(t=>g.parts[t]).join('|'),missing_surface_components:missing.join('|'),borehole_components:g.network==='KiK-net'?boreExpected.filter(t=>g.parts[t]).join('|'):'',missing_borehole_components:boreMissing.join('|'),metadata_mismatch_fields:mismatchFields.join('|'),duplicate_components:(g.duplicate||[]).join('|'),scale_factor_missing_or_invalid:core.some(x=>!x.scale||!/\(gal\)\s*\/\s*[+-]?[\d.]+/i.test(x.scale)),coordinates_missing:core.some(x=>!Number.isFinite(x.lat)||!Number.isFinite(x.lon)),frequency_invalid:core.some(x=>!Number.isFinite(x.frequency)||x.frequency<=0),surface_triplet_complete:complete});
+  }
+  const fmtMap=m=>[...m.entries()].sort((a,b)=>Number(a[0])-Number(b[0])).map(([k,v])=>`${k??'未辨識'}：${v}`).join('、');
+  auditRows=rows;auditSummary={files:waveCatalog.length-fileErrors,fileErrors,stations:groups.size,knet,kikSurface,kikBore,completeSurface,metaMismatch,missingScale,missingCoords,invalidFreq,freqCounts,durationCounts};
+  $('auditFiles').textContent=auditSummary.files.toLocaleString();$('auditKnet').textContent=knet.toLocaleString();$('auditKikSurface').textContent=kikSurface.toLocaleString();$('auditKikBore').textContent=kikBore.toLocaleString();
+  $('niedAuditDetails').textContent=`測站組 ${groups.size.toLocaleString()}；完整地表三分量 ${completeSurface.toLocaleString()}；標頭解析失敗 ${fileErrors}；三分量中繼資料不一致 ${metaMismatch} 組；校正係數缺漏／異常 ${missingScale} 組；座標缺漏 ${missingCoords} 組；取樣頻率異常 ${invalidFreq} 組。取樣頻率分布（檔案數）：${fmtMap(freqCounts)}。記錄長度分布（檔案數）：${fmtMap(durationCounts)}。此為標頭稽核，不等於逐點波形品質驗證。`;
+  $('niedAuditStatus').textContent=`稽核完成：${rows.length.toLocaleString()} 組測站，${fileErrors} 個檔案標頭解析失敗。`;
+  $('exportNiedAudit').disabled=!rows.length;
+  $('exportNiedResults').disabled=!(window.__311GetStationCurves&&window.__311GetStationCurves().length);
+ }
+ $('runNiedAudit').addEventListener('click',audit);
+ $('exportNiedAudit').addEventListener('click',()=>{if(auditRows.length)csvDownload('311_NIED_V5.21_資料品質稽核.csv',auditRows)});
+ $('exportNiedResults').addEventListener('click',()=>{
+  const rows=window.__311GetStationCurves?window.__311GetStationCurves():[];
+  if(!rows.length){$('niedAuditStatus').textContent='尚無全測站計算結果；請先完成三分量計算。';return;}
+  csvDownload('311_NIED_V5.21_測站計算結果.csv',rows.map(r=>({...r,measure_name:'JMA公式研究估算值',not_official_JMA:'TRUE',filter_mode:'完整記錄FFT事後濾波；累積回放'})));
+ });
+ const observer=new MutationObserver(()=>{const n=window.__311GetStationCurves?window.__311GetStationCurves().length:0;$('exportNiedResults').disabled=!n;});
+ observer.observe($('allStationProgress'),{childList:true,subtree:true,characterData:true});
+})();
+</script>
+</body></html>
