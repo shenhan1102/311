@@ -77,6 +77,9 @@ input[type=file]{max-width:100%;min-width:0}.inline-label{display:flex;align-ite
   </label>
   <span id="geologyStatus" class="small">未開啟地質圖疊加。</span>
 </div>
+<div id="geologyLegendBox" class="note" style="display:none;margin-top:8px;background:#131822;border-color:#58b8ff;color:#d6e8ff">
+  <b>GSJ 1:200,000 日本無縫地質圖判讀提醒</b>：色彩代表岩性與地質分區（如沖積層／海階堆積、火山岩、深成岩與增生雜岩），縮放過近可能缺磚，若連線受阻可改用下方「GIS 圖層匯入」疊加斷層或地質 GeoJSON。
+</div>
 <div class="muted">點選地圖測站可查看觀測值。預設顯示全部測站；可切換依動畫時間逐站顯示。底圖服務需要網路；測站資料已包含在 HTML 中。若底圖服務無法連線，測站圖層仍可使用。</div>
 <div class="wave-propagation">
  <h3>地震波傳遞動畫｜2011-03-11 14:46 JST</h3>
@@ -392,6 +395,7 @@ map.getPane('geologyPane').style.zIndex = 350;
 map.getPane('geologyPane').style.pointerEvents = 'none';
 map.createPane('stationsPane');
 map.getPane('stationsPane').style.zIndex = 450;
+
 const geologyLayer=L.tileLayer('https://gbank.gsj.jp/seamless/v2/api/1.2/tiles/{z}/{y}/{x}.png',{
  pane:'geologyPane',
  maxNativeZoom:13,
@@ -399,16 +403,44 @@ const geologyLayer=L.tileLayer('https://gbank.gsj.jp/seamless/v2/api/1.2/tiles/{
  opacity:0.55,
  attribution:'産総研 地質調査総合センター（20万分の1日本シームレス地質図）'
 });
+const geologyWmsFallback=L.tileLayer.wms('https://gbank.gsj.jp/ows/seamless_v2',{
+ pane:'geologyPane',
+ layers:'seamless_v2:gl_a',
+ format:'image/png',
+ transparent:true,
+ opacity:0.55,
+ attribution:'産総研 GSJ WMS（20万分の1日本シームレス地質図）'
+});
+let geologyErrCount=0, geologyUsingFallback=false;
+geologyLayer.on('tileerror',()=>{
+ geologyErrCount++;
+ if(geologyErrCount>=4 && !geologyUsingFallback && document.getElementById('showGeology')?.checked){
+  geologyUsingFallback=true;
+  if(map.hasLayer(geologyLayer))map.removeLayer(geologyLayer);
+  geologyWmsFallback.setOpacity(Number(document.getElementById('geologyOpacity')?.value||0.55));
+  geologyWmsFallback.addTo(map);
+  const st=document.getElementById('geologyStatus');
+  if(st)st.textContent='XYZ 瓦片載入不穩，已自動切換為 GSJ WMS 備援圖層。';
+ }
+});
+
 function syncGeologyOverlay(){
  const enabled=document.getElementById('showGeology')?.checked;
  const opacity=Number(document.getElementById('geologyOpacity')?.value||0.55);
  const st=document.getElementById('geologyStatus');
+ const legendBox=document.getElementById('geologyLegendBox');
  geologyLayer.setOpacity(opacity);
+ geologyWmsFallback.setOpacity(opacity);
  if(enabled){
-  if(!map.hasLayer(geologyLayer))geologyLayer.addTo(map);
-  if(st)st.textContent=`已疊加 GSJ 地質圖（透明度 ${Math.round(opacity*100)}%）。`;
+  geologyErrCount=0;
+  const activeLayer=geologyUsingFallback?geologyWmsFallback:geologyLayer;
+  if(!map.hasLayer(activeLayer))activeLayer.addTo(map);
+  if(legendBox)legendBox.style.display='block';
+  if(st)st.textContent=`已疊加 GSJ 地質圖（${geologyUsingFallback?'WMS 備援':'XYZ 瓦片'}・透明度 ${Math.round(opacity*100)}%）。`;
  }else{
   if(map.hasLayer(geologyLayer))map.removeLayer(geologyLayer);
+  if(map.hasLayer(geologyWmsFallback))map.removeLayer(geologyWmsFallback);
+  if(legendBox)legendBox.style.display='none';
   if(st)st.textContent='未開啟地質圖疊加。';
  }
  if(typeof drawMarkers==='function'&&DATA.length&&!markers.length)drawMarkers();
