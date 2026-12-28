@@ -62,8 +62,21 @@ input[type=file]{max-width:100%;min-width:0}.inline-label{display:flex;align-ite
 <option value="esri" selected>Esri 街道底圖</option>
 <option value="topo">Esri 地形底圖</option>
 <option value="osm">OpenStreetMap</option>
+<option value="hillshade">國土地理院 陰影起伏圖</option>
+<option value="relief">國土地理院 色別標高圖</option>
 <option value="none">不載入底圖（僅測站）</option>
 </select></label><span id="baseMapStatus" class="small">正在載入 Esri 街道底圖…</span></div>
+<div class="controls">
+  <label class="inline-label">
+    <input id="showGeology" type="checkbox" style="min-width:auto;flex:none">
+    疊加 GSJ 地質圖（日本 1:200,000）
+  </label>
+  <label class="inline-label">
+    透明度
+    <input id="geologyOpacity" type="range" min="0.15" max="0.9" step="0.05" value="0.55" style="width:120px;min-width:90px;flex:none">
+  </label>
+  <span id="geologyStatus" class="small">未開啟地質圖疊加。</span>
+</div>
 <div class="muted">點選地圖測站可查看觀測值。預設顯示全部測站；可切換依動畫時間逐站顯示。底圖服務需要網路；測站資料已包含在 HTML 中。若底圖服務無法連線，測站圖層仍可使用。</div>
 <div class="wave-propagation">
  <h3>地震波傳遞動畫｜2011-03-11 14:46 JST</h3>
@@ -325,6 +338,12 @@ const baseMapLayers={
  }),
  osm:()=>L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
    maxZoom:19,attribution:'© OpenStreetMap contributors'
+ }),
+ hillshade:()=>L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/hillshademap/{z}/{x}/{y}.png',{
+   maxZoom:16,attribution:'地理院タイル（陰影起伏図）'
+ }),
+ relief:()=>L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/relief/{z}/{x}/{y}.png',{
+   maxZoom:15,attribution:'地理院タイル（色別標高図）'
  })
 };
 function setBaseMap(provider,automatic=false){
@@ -356,6 +375,7 @@ function setBaseMap(provider,automatic=false){
    }
  });
  activeBaseLayer.addTo(map);
+ activeBaseLayer.bringToBack();
  baseMapStatus.textContent=`正在載入 ${provider.toUpperCase()} 底圖…`;
  baseMapTimer=setTimeout(()=>{
    if(baseMapSuccessCount===0 && activeBaseLayer){
@@ -365,6 +385,36 @@ function setBaseMap(provider,automatic=false){
 }
 document.getElementById('baseMapProvider').addEventListener('change',e=>setBaseMap(e.target.value));
 setBaseMap('esri');
+
+// 日本 1:200,000 無縫地質圖疊加（GSJ / AIST），置於獨立 pane（低於測站圓點圖層）
+map.createPane('geologyPane');
+map.getPane('geologyPane').style.zIndex = 350;
+map.getPane('geologyPane').style.pointerEvents = 'none';
+map.createPane('stationsPane');
+map.getPane('stationsPane').style.zIndex = 450;
+const geologyLayer=L.tileLayer('https://gbank.gsj.jp/seamless/v2/api/1.2/tiles/{z}/{y}/{x}.png',{
+ pane:'geologyPane',
+ maxNativeZoom:13,
+ maxZoom:18,
+ opacity:0.55,
+ attribution:'産総研 地質調査総合センター（20万分の1日本シームレス地質図）'
+});
+function syncGeologyOverlay(){
+ const enabled=document.getElementById('showGeology')?.checked;
+ const opacity=Number(document.getElementById('geologyOpacity')?.value||0.55);
+ const st=document.getElementById('geologyStatus');
+ geologyLayer.setOpacity(opacity);
+ if(enabled){
+  if(!map.hasLayer(geologyLayer))geologyLayer.addTo(map);
+  if(st)st.textContent=`已疊加 GSJ 地質圖（透明度 ${Math.round(opacity*100)}%）。`;
+ }else{
+  if(map.hasLayer(geologyLayer))map.removeLayer(geologyLayer);
+  if(st)st.textContent='未開啟地質圖疊加。';
+ }
+ if(typeof drawMarkers==='function'&&DATA.length&&!markers.length)drawMarkers();
+}
+document.getElementById('showGeology')?.addEventListener('change',syncGeologyOverlay);
+document.getElementById('geologyOpacity')?.addEventListener('input',syncGeologyOverlay);
 
 const colors={'7':'#7d2cff','6強':'#d62828','6弱':'#f06a26','5強':'#f0a128','5弱':'#e4d43b','4':'#42b883','3':'#4f9edb','2':'#6f80c7','1':'#9b9ba5','有感・階級不明':'#888'};
 const intensityRank={'7':9,'6強':8,'6弱':7,'5強':6,'5弱':5,'4':4,'3':3,'2':2,'1':1};
@@ -389,7 +439,7 @@ function drawMarkers(){
  const strong=document.getElementById('onlyStrong').checked;
  const showAll=document.getElementById('stationVisibility').value==='all';
  DATA.forEach(d=>{if(strong && (intensityRank[d.intensity]||0)<5)return;
- const m=L.circleMarker([d.lat,d.lon],{radius:markerRadius(d),weight:1,color:'#101115',fillColor:markerColor(d),fillOpacity:.88});
+ const m=L.circleMarker([d.lat,d.lon],{pane:'stationsPane',radius:markerRadius(d),weight:1,color:'#101115',fillColor:markerColor(d),fillOpacity:.88});
  const triggerText=d._offset===null?'缺值':`${d._offset.toFixed(1)} s`;
  m.bindTooltip(`${d.name}<br>JMA 震度 ${d.intensity}｜計測 ${fmt(d.measured)}<br>PGA ${fmt(d.pga)} gal｜觸發：${triggerText}`);
  m.stationData=d;
@@ -492,7 +542,16 @@ async function loadStationsData(overrideList=null){
  }
  statusEl.textContent='正在載入外部測站資料 stations_311.json…';
  try{
-  const res=await fetch(STATION_DATA_URL,{cache:'no-store'});
+  const candidates=[STATION_DATA_URL,'stations_311.json','./311/stations_311.json'];
+  let res=null,lastErr=null;
+  for(const u of candidates){
+   try{
+    const r=await fetch(u,{cache:'no-store'});
+    if(r.ok){res=r;break;}
+    lastErr=new Error(`HTTP ${r.status} (${u})`);
+   }catch(e){lastErr=e;}
+  }
+  if(!res)throw lastErr||new Error('fetch failed');
   if(!res.ok)throw new Error(`HTTP ${res.status}`);
   const raw=await res.json();
   DATA=prepareStations(raw);
@@ -503,7 +562,7 @@ async function loadStationsData(overrideList=null){
   document.getElementById('badgeStationCount').textContent='0 筆有效測站紀錄';
   document.getElementById('nPga').textContent='0';
   document.getElementById('maxPga').textContent='—';
-  statusEl.textContent='無法載入 stations_311.json（請確認同層有此檔案並透過 GitHub Pages 或本機伺服器開啟，或改用下方 JSON 匯入）。';
+  statusEl.textContent=`無法載入 stations_311.json（${err?.message||err}）。請確認同層有 stations_311.json，或改用「匯入測站 JSON」手動載入。`;
  }
 }
 document.getElementById('stationJsonFile')?.addEventListener('change',async e=>{
