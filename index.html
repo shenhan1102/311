@@ -201,10 +201,21 @@ input[type=file]{max-width:100%;min-width:0}.inline-label{display:flex;align-ite
  </section>
  <section class="panel">
   <h2>地震事件與餘震資料匯入</h2>
-  <p class="small">匯入 CSV，欄位可使用 time、lat、lon、depth、mag（時間、緯度、經度、深度、規模；大小寫不拘）。可用於 JMA／USGS 事件目錄。</p>
+  <p class="small">匯入 CSV，欄位可使用 time、lat、lon、depth、mag（時間、緯度、經度、深度、規模；大小寫不拘）。可用於 JMA／USGS 事件目錄。圓點會依<b>震源深度</b>自動著色，並同步繪製下方「經度－深度剖面圖」。</p>
   <div class="filebox"><input id="eventFile" type="file" accept=".csv,text/csv"><div id="eventStatus" class="small">尚未匯入事件資料。</div></div>
   <div class="controls"><label class="inline-label"><input type="checkbox" id="showEvents" checked style="min-width:auto;flex:none">顯示事件圖層</label><button id="clearEvents" type="button">清除事件</button></div>
+  <div class="legend" style="margin:6px 0">
+    <span><i class="dot" style="background:#ef476f"></i>淺層 &lt; 20 km</span>
+    <span><i class="dot" style="background:#ffd166"></i>中淺層 20–50 km</span>
+    <span><i class="dot" style="background:#4f9edb"></i>中深層 50–100 km</span>
+    <span><i class="dot" style="background:#8b5cf6"></i>深層 &gt; 100 km</span>
+    <span><i class="dot" style="background:#9ca3af"></i>深度缺值</span>
+  </div>
   <div class="metric-row" id="eventMetrics"></div>
+  <div style="margin-top:8px">
+    <div class="small" style="margin-bottom:4px">經度－震源深度剖面圖（隱沒帶觀察：由日本海溝向西陸地變深）</div>
+    <canvas id="eventDepthCanvas" class="wave" height="220" style="height:220px"></canvas>
+  </div>
  </section>
  <section class="panel">
   <h2>GIS 圖層匯入</h2>
@@ -842,8 +853,70 @@ byId('clearWaveCompare').addEventListener('click',()=>{byId('waveCompareSelect')
 
 function csvRows(text){const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());if(!lines.length)return[];const split=line=>{let out=[],v='',q=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'&&line[i+1]==='"'&&q){v+='"';i++}else if(c==='"')q=!q;else if(c===','&&!q){out.push(v.trim());v=''}else v+=c}out.push(v.trim());return out};const h=split(lines[0]).map(x=>x.toLowerCase());return lines.slice(1).map(l=>{const a=split(l),o={};h.forEach((k,i)=>o[k]=a[i]??'');return o})}
 function field(o,keys){for(const k of keys){const v=o[k];if(v!==undefined&&v!=='')return v}return null}
-byId('eventFile').addEventListener('change',async e=>{eventLayer.clearLayers();const f=e.target.files[0];if(!f)return;try{const rows=csvRows(await f.text());let count=0;rows.forEach(o=>{const lat=Number(field(o,['lat','latitude'])),lon=Number(field(o,['lon','longitude','lng'])),mag=Number(field(o,['mag','magnitude'])),dep=field(o,['depth','depth_km']);if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<20||lat>50||lon<120||lon>155)return;const rad=Math.max(3,Math.min(13,3+(Number.isFinite(mag)?mag:4)*1.1));L.circleMarker([lat,lon],{radius:rad,color:'#151515',weight:1,fillColor:'#ffd166',fillOpacity:.8}).bindPopup(`<b>${field(o,['place','name'])||'地震事件'}</b><br>時間：${field(o,['time','datetime','date'])||'—'}<br>規模：${Number.isFinite(mag)?mag:'—'}<br>深度：${dep??'—'} km<br>位置：${lat.toFixed(3)}, ${lon.toFixed(3)}`).addTo(eventLayer);count++});byId('eventStatus').textContent=`成功匯入 ${count} 筆事件（CSV ${rows.length} 列）。`;byId('eventMetrics').innerHTML=`<div class="metric"><b>${count.toLocaleString()}</b><span>有效事件數</span></div>`}catch(err){byId('eventStatus').textContent='CSV 解析失敗：請確認欄位含 lat、lon。'}});
-byId('showEvents').onchange=e=>{if(e.target.checked)eventLayer.addTo(map);else map.removeLayer(eventLayer)};byId('clearEvents').onclick=()=>{eventLayer.clearLayers();byId('eventStatus').textContent='事件圖層已清除。';byId('eventMetrics').innerHTML='';byId('eventFile').value=''};
+let eventRowsCache=[];
+function eventDepthColor(dep){
+ if(!Number.isFinite(dep))return '#9ca3af';
+ if(dep<20)return '#ef476f';
+ if(dep<50)return '#ffd166';
+ if(dep<100)return '#4f9edb';
+ return '#8b5cf6';
+}
+function drawEventDepthChart(){
+ const c=byId('eventDepthCanvas');if(!c)return;
+ const ctx=c.getContext('2d'),w=c.clientWidth||500,h=220,ratio=devicePixelRatio||1;
+ c.width=w*ratio;c.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
+ ctx.fillStyle='#aeb6c4';ctx.strokeStyle='#353b46';ctx.font='10px sans-serif';
+ const valid=eventRowsCache.filter(r=>Number.isFinite(r.lon)&&Number.isFinite(r.dep));
+ if(!valid.length){ctx.fillText('匯入含 lon 與 depth 欄位的餘震 CSV 後，將自動繪製經度－深度剖面圖。',14,28);return;}
+ const minLon=138,maxLon=146,maxDep=Math.max(100,Math.ceil(Math.max(...valid.map(r=>r.dep))/20)*20);
+ const L=46,R=14,T=16,B=32,pw=w-L-R,ph=h-T-B;
+ for(let i=0;i<=4;i++){
+  const y=T+ph*i/4,dVal=maxDep*i/4;
+  ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+pw,y);ctx.stroke();
+  ctx.fillText(`${dVal.toFixed(0)}`,8,y+4);
+ }
+ for(let i=0;i<=4;i++){
+  const x=L+pw*i/4,lVal=minLon+(maxLon-minLon)*i/4;
+  ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,T+ph);ctx.stroke();
+  ctx.fillText(`${lVal.toFixed(0)}°E`,x-12,h-12);
+ }
+ ctx.fillText('深度 (km)',4,10);ctx.fillText('經度（西 ← 陸地｜海溝 → 東）',L+pw/2-70,h-2);
+ valid.forEach(r=>{
+  const x=L+pw*Math.max(0,Math.min(1,(r.lon-minLon)/(maxLon-minLon)));
+  const y=T+ph*Math.max(0,Math.min(1,r.dep/maxDep));
+  ctx.globalAlpha=0.78;ctx.fillStyle=eventDepthColor(r.dep);
+  const rad=Number.isFinite(r.mag)?Math.max(2,Math.min(6,1.2+r.mag*0.55)):2.8;
+  ctx.beginPath();ctx.arc(x,y,rad,0,Math.PI*2);ctx.fill();
+ });
+ ctx.globalAlpha=1;
+}
+byId('eventFile').addEventListener('change',async e=>{
+ eventLayer.clearLayers();eventRowsCache=[];
+ const f=e.target.files[0];if(!f)return;
+ try{
+  const rows=csvRows(await f.text());let count=0,depSum=0,depCnt=0;
+  rows.forEach(o=>{
+   const lat=Number(field(o,['lat','latitude'])),lon=Number(field(o,['lon','longitude','lng'])),mag=Number(field(o,['mag','magnitude'])),depRaw=field(o,['depth','depth_km']);
+   const dep=depRaw!==null&&depRaw!==''?Number(depRaw):NaN;
+   if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<20||lat>50||lon<120||lon>155)return;
+   const rad=Math.max(3,Math.min(13,3+(Number.isFinite(mag)?mag:4)*1.1));
+   const col=eventDepthColor(dep);
+   L.circleMarker([lat,lon],{pane:'stationsPane',radius:rad,color:'#151515',weight:1,fillColor:col,fillOpacity:.82})
+    .bindPopup(`<b>${field(o,['place','name'])||'地震事件'}</b><br>時間：${field(o,['time','datetime','date'])||'—'}<br>規模：${Number.isFinite(mag)?mag:'—'}<br>深度：${Number.isFinite(dep)?dep.toFixed(1)+' km':'—'}<br>位置：${lat.toFixed(3)}, ${lon.toFixed(3)}`)
+    .addTo(eventLayer);
+   eventRowsCache.push({lat,lon,mag,dep});
+   if(Number.isFinite(dep)){depSum+=dep;depCnt++;}
+   count++;
+  });
+  const avgDep=depCnt?(depSum/depCnt).toFixed(1)+' km':'—';
+  byId('eventStatus').textContent=`成功匯入 ${count} 筆事件（CSV ${rows.length} 列）；已依震源深度著色並繪製剖面圖。`;
+  byId('eventMetrics').innerHTML=`<div class="metric"><b>${count.toLocaleString()}</b><span>有效事件數</span></div><div class="metric"><b>${avgDep}</b><span>平均震源深度</span></div>`;
+  drawEventDepthChart();
+ }catch(err){byId('eventStatus').textContent='CSV 解析失敗：請確認欄位含 lat、lon。';}
+});
+byId('showEvents').onchange=e=>{if(e.target.checked)eventLayer.addTo(map);else map.removeLayer(eventLayer)};
+byId('clearEvents').onclick=()=>{eventLayer.clearLayers();eventRowsCache=[];byId('eventStatus').textContent='事件圖層已清除。';byId('eventMetrics').innerHTML='';byId('eventFile').value='';drawEventDepthChart();};
+drawEventDepthChart();
 function csvToGeo(rows){const feats=[];rows.forEach(o=>{const lat=Number(field(o,['lat','latitude'])),lon=Number(field(o,['lon','longitude','lng']));if(Number.isFinite(lat)&&Number.isFinite(lon))feats.push({type:'Feature',properties:o,geometry:{type:'Point',coordinates:[lon,lat]}})});return {type:'FeatureCollection',features:feats}}
 byId('gisFile').addEventListener('change',async e=>{gisLayer.clearLayers();const f=e.target.files[0];if(!f)return;try{let obj;if(/\.csv$/i.test(f.name))obj=csvToGeo(csvRows(await f.text()));else obj=JSON.parse(await f.text());const layer=L.geoJSON(obj,{style:feature=>({color:'#ffb454',weight:2,opacity:.9,fillColor:'#ffb454',fillOpacity:.22}),pointToLayer:(feature,latlng)=>L.circleMarker(latlng,{radius:5,color:'#fff',weight:1,fillColor:'#ffb454',fillOpacity:.85}),onEachFeature:(feature,layer)=>{const p=feature.properties||{};const lines=Object.entries(p).slice(0,12).map(([k,v])=>`${k}: ${v}`).join('<br>');if(lines)layer.bindPopup(lines)}}).addTo(gisLayer);const b=layer.getBounds?.();if(b?.isValid())map.fitBounds(b.pad(.1));byId('gisStatus').textContent=`GIS 圖層已匯入：${f.name}；${obj.features?.length??'—'} 個 GeoJSON feature。`}catch(err){byId('gisStatus').textContent='匯入失敗：請確認 GeoJSON 格式或 CSV 座標欄位。'}});
 byId('showGIS').onchange=e=>{if(e.target.checked)gisLayer.addTo(map);else map.removeLayer(gisLayer)};byId('clearGIS').onclick=()=>{gisLayer.clearLayers();byId('gisStatus').textContent='GIS 圖層已清除。';byId('gisFile').value=''};
